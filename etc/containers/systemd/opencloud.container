@@ -7,18 +7,18 @@ After=network-online.target
 [Container]
 Image=docker.io/opencloudeu/opencloud-rolling:latest
 ContainerName=opencloud
-Network=host
-# Data, generated config and TLS certificate all live on the data disk
-# (config/ and tls/ are created by wysecloud-init on a brand-new disk)
+Network=proxy.network
+# Served by Traefik on https://files.yetenol.de, route in traefik/dynamic/opencloud.yml
+# Data and generated config live on the data disk
+# (config/ is created by wysecloud-init on a brand-new disk)
 Volume=/var/mnt/data/@opencloud:/var/lib/opencloud:z
 Environment=OC_CONFIG_DIR=/var/lib/opencloud/config
-Environment=OC_URL=https://wysecloud:9200
-Environment=OC_INSECURE=true
+# The public URL. OpenCloud's own services call it as well (OpenID Connect),
+# so this goes out to the public IP and back in through the FRITZ!Box 443 forward.
+Environment=OC_URL=https://files.yetenol.de
 Environment=PROXY_HTTP_ADDR=0.0.0.0:9200
-Environment=PROXY_TRANSPORT_TLS_CERT=/var/lib/opencloud/tls/server.crt
-Environment=PROXY_TRANSPORT_TLS_KEY=/var/lib/opencloud/tls/server.key
-# TEMPORARY for Nextcloud migration - remove afterwards
-Environment=PROXY_ENABLE_BASIC_AUTH=true
+# Traefik terminates TLS and talks plain HTTP to OpenCloud
+Environment=PROXY_TLS=false
 AutoUpdate=registry
 
 [Service]

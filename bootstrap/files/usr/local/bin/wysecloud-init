@@ -12,6 +12,9 @@
 #     data/                     library, upload, profile, backups (Immich's DB dumps)
 #   @immich-cache/              not backed up, kept so a reinstall needs no rebuild
 #     thumbs/ encoded-video/
+#   @traefik/                   reverse proxy
+#     secrets/dns.env           Porkbun API keys for Let's Encrypt, created by hand
+#     acme/                     acme.json: Let's Encrypt account and certificates
 #   @ssh/                       SSH host keys (wysecloud-ssh-host-keys, before sshd)
 #
 # On a normal boot and on a reinstall this only checks. It creates what is
@@ -81,5 +84,11 @@ if [ ! -e "$OC/tls/server.key" ]; then
   chown "$OC_UID:$OC_UID" "$OC/tls/server.key" "$OC/tls/server.crt"
   echo "generated self-signed certificate in $OC/tls"
 fi
+
+# --- Traefik ----------------------------------------------------------------
+subvol "$DATA/@traefik"
+install -d -m 0700 "$DATA/@traefik/secrets" "$DATA/@traefik/acme"
+[ -e "$DATA/@traefik/secrets/dns.env" ] \
+  || echo "note: $DATA/@traefik/secrets/dns.env missing (Porkbun API keys), traefik stays off"
 
 echo "data disk ready"
