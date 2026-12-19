@@ -1,0 +1,11 @@
+[Unit]
+Description=DynDNS endpoint for the FRITZ!Box (updates the Porkbun records)
+
+[Socket]
+# The firewall accepts this port only from the FRITZ!Box (nftables.conf)
+ListenStream=8245
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

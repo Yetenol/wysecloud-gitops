@@ -13,7 +13,8 @@
 #   @immich-cache/              not backed up, kept so a reinstall needs no rebuild
 #     thumbs/ encoded-video/
 #   @traefik/                   reverse proxy
-#     secrets/dns.env           Porkbun API keys for Let's Encrypt, created by hand
+#     secrets/dns.env           Porkbun API keys (Let's Encrypt, wysecloud-ddns) and
+#                               DDNS_KEY for the FRITZ!Box, created by hand
 #     acme/                     acme.json: Let's Encrypt account and certificates
 #   @ssh/                       SSH host keys (wysecloud-ssh-host-keys, before sshd)
 #
@@ -89,6 +90,6 @@ fi
 subvol "$DATA/@traefik"
 install -d -m 0700 "$DATA/@traefik/secrets" "$DATA/@traefik/acme"
 [ -e "$DATA/@traefik/secrets/dns.env" ] \
-  || echo "note: $DATA/@traefik/secrets/dns.env missing (Porkbun API keys), traefik stays off"
+  || echo "note: $DATA/@traefik/secrets/dns.env missing (Porkbun API keys), traefik and wysecloud-ddns stay off"
 
 echo "data disk ready"

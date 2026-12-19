@@ -48,5 +48,9 @@ systemd:
       enabled: true
     - name: wysecloud-gitops-sync.timer
       enabled: true
+    - name: wysecloud-ddns.socket
+      enabled: true
+    - name: wysecloud-ddns-check.timer
+      enabled: true
     - name: podman-auto-update.timer
       enabled: true
