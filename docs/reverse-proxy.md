@@ -77,9 +77,9 @@
 
 ## DNS, Porkbun and the FRITZ!Box
 
-- **DNS records**, IPv4 and IPv6, for `*` (or for `files` and `photos`), kept current by a Porkbun DDNS updater (not part of this repo):
+- **DNS records**, IPv4 and IPv6, for `*`, kept current by `wysecloud-ddns` (see [dyndns.md](dyndns.md)):
   - **A**: the FRITZ!Box's public IPv4 address.
-  - **AAAA**: wysecloud's **own** global IPv6 address, not the FRITZ!Box's. There is no NAT on IPv6, and the address changes whenever the provider changes the prefix, so the updater should run on wysecloud or read the address from it.
+  - **AAAA**: wysecloud's **own** global IPv6 address (`<prefix>::443`), not the FRITZ!Box's. There is no NAT on IPv6.
 - **Porkbun API access**: turn it on **only** for this domain. A Porkbun API key works for every domain with API access turned on.
 - **FRITZ!Box**: one port share for wysecloud with 443 over IPv4 and IPv6. Not 80: it stays a LAN-only redirect to https. The IPv6 share opens the FRITZ!Box firewall for wysecloud's interface ID; check that the ID it shows matches the address in the AAAA record.
 - **LAN clients** resolve the public addresses too. Over IPv6 they reach wysecloud directly, without the FRITZ!Box firewall in between. Over IPv4 they loop back through the FRITZ!Box, and only once 443 is shared. OpenCloud calls its own `OC_URL` for OpenID Connect the same way, from inside its container; check its sign-in once 443 is shared.
