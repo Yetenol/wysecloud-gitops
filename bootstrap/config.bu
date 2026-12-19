@@ -1,6 +1,6 @@
 # Complete install config (paths relative to the repo root). No secrets and no
 # state: both live on the data disk, which the services use directly.
-# Build with bootstrap/build.sh and commit bootstrap/config.ign.
+# Build with bootstrap/build.sh; do not commit config.ign, CI publishes it.
 variant: fcos
 version: 1.6.0
 passwd:

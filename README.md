@@ -3,12 +3,13 @@
 Declarative config for the `wysecloud` home server (Fedora CoreOS): OpenCloud,
 Immich and anything else run as Podman quadlets.
 
-Pushing to `main` changes the running system within 5 minutes. The same repo
+Merging to `main` changes the running system within 5 minutes. The same repo
 rebuilds the machine from scratch.
 
-How a push reaches the server:
+How a change reaches the server:
 
-1. You push to GitHub.
+1. You open a pull request. CI runs `bootstrap/check.sh`; once it passes, the PR
+   is merged into `main` (see [Making changes](#making-changes)).
 2. Every 5 minutes `wysecloud-gitops-sync.timer` pulls the repo.
 3. It checks the quadlets with `quadlet -dryrun` and the firewall with `nft -c`.
    If either fails, the service fails and nothing is applied.
@@ -23,9 +24,38 @@ How a push reaches the server:
 | `etc/` | Mirrored to `/etc` (quadlets, app config, tmpfiles, firewall, Zincati, rpm-ostree layering lock) | Ignition at install, then sync timer live |
 | `bootstrap/files/` | Host basics: sync, init and backup scripts and units, data disk mount, hostname | Ignition, once at install |
 | `bootstrap/config.bu` | Complete install config: user `anton` with SSH key, time zone, `bootstrap/files/`, `etc/` | `build.sh` |
-| `bootstrap/config.ign` | Built from `config.bu`, committed. The installer fetches it from GitHub. | `coreos-installer` |
+| `bootstrap/build.sh` | Builds `bootstrap/config.ign` from `config.bu` (not committed) | `check.sh`, by hand |
+| `bootstrap/check.sh` | Every check: build and validate `config.ign`, `quadlet -dryrun`, `nft -c`, `shellcheck`. All tools run in containers. | CI, by hand |
+| `.github/workflows/ci.yml` | Runs `check.sh` on every push and PR; on `main` publishes `config.ign` as a release asset | GitHub Actions |
+| `config.ign` release asset | `https://github.com/Yetenol/wysecloud-gitops/releases/latest/download/config.ign` | `coreos-installer` |
 
-This repo is meant to be public: it contains no secrets.
+This repo is meant to be public: it contains no secrets. Git holds only
+hand-written sources: no generated files, no custom installer image.
+
+## Making changes
+
+Every change reaches `main` through a pull request that has passed CI:
+
+```sh
+git switch -c <topic>
+# edit, optionally run bootstrap/check.sh (needs only Podman)
+git commit -am "…" && git push -u origin HEAD
+gh pr create --fill && gh pr merge --auto --squash
+```
+
+On every merge to `main`, CI publishes the checked `config.ign` as a new
+release `config-<YYYYMMDD>-<sha7>` and marks it latest, unless it equals the
+current latest one. Every installed config traces back to a commit. Rollback:
+mark an older release as latest.
+
+GitHub settings (set by hand in the web UI):
+
+- Settings → General → Pull Requests: "Allow auto-merge" and "Automatically
+  delete head branches" on.
+- Settings → Rules → Rulesets → branch ruleset `main`: enforcement Active,
+  target the default branch, empty bypass list (applies to admins too),
+  restrict deletions, block force pushes, require a pull request (0 approvals),
+  require status check `check`.
 
 ## What lives where
 
@@ -72,8 +102,8 @@ until then `immich-folder-albums` stays off.
 2. Secrets never go in git. Extend `wysecloud-init` to create the directories
    and generate the secrets on a brand-new disk, and add the subvolume to
    `SUBVOLS` in `wysecloud-backup` and `wysecloud-offsite`.
-3. Check locally: `QUADLET_UNIT_DIRS=etc/containers/systemd /usr/libexec/podman/quadlet -dryrun`
-4. Push. To deploy immediately: `sudo systemctl start wysecloud-gitops-sync`.
+3. Check locally: `bootstrap/check.sh`.
+4. Open a PR (see [Making changes](#making-changes)). After the merge, to deploy immediately: `sudo systemctl start wysecloud-gitops-sync`.
    Logs: `journalctl -u wysecloud-gitops-sync`. Changes to `bootstrap/` are
    not synced: install them on the host by hand.
 
@@ -115,7 +145,7 @@ after a reinstall they have to be set up again.
    ```sh
    ls -l /dev/disk/by-id/ | grep ata-
    sudo coreos-installer install /dev/disk/by-id/ata-<model>_<serial> \
-     --ignition-url https://raw.githubusercontent.com/Yetenol/wysecloud-gitops/main/bootstrap/config.ign
+     --ignition-url https://github.com/Yetenol/wysecloud-gitops/releases/latest/download/config.ign
    ```
 2. Reboot. On first boot Ignition writes `etc/` and `bootstrap/files/`, the
    data disk is mounted, `wysecloud-init` finds the existing layout, and the
@@ -123,12 +153,27 @@ after a reinstall they have to be set up again.
    takes over. Nothing is restored. Container images and ML models are
    downloaded again.
 
-Unattended alternative: `bootstrap/build-installer.sh <work-dir>` builds
-`wysecloud-installer.iso` (live ISO with `config.ign` embedded). Write it to a
-USB stick and boot wysecloud from it: it installs to the only SATA disk after a
-30 s countdown (it refuses if there is not exactly one) and powers off. Remove
-the stick before powering on again, or it reinstalls. Rebuild the stick after
-changing `config.ign`.
+### eMMC reinstaller
+
+The internal eMMC (`/dev/mmcblk0`) holds the official live ISO with the install
+options embedded. It is reachable only through the F12 boot menu: its entry is
+disabled in the BIOS boot sequence, so the firmware never falls back to it.
+Booting it reinstalls right away, without a countdown, and reboots into the
+SSD. It always fetches the latest released `config.ign`. Set it up with:
+
+```sh
+coreos-installer download -s stable -p metal -f iso
+coreos-installer iso kargs modify \
+  -a coreos.inst.install_dev=/dev/disk/by-id/ata-INTEL_SSDSCKKF256H6L_BTLY63710SLD256J \
+  -a coreos.inst.ignition_url=https://github.com/Yetenol/wysecloud-gitops/releases/latest/download/config.ign \
+  fedora-coreos-*-live-iso.x86_64.iso
+sudo dd if=fedora-coreos-*-live-iso.x86_64.iso of=/dev/mmcblk0 bs=4M status=progress conv=fsync
+```
+
+`iso kargs modify` only fills the ISO's reserved kernel-argument area; the
+image stays the signed official one. Refresh the eMMC when `config.bu`'s Butane
+version is raised (the ISO's Ignition must understand the spec), or about once
+a year.
 
 If the data disk is missing, `wysecloud-init` and every container that needs it
 fail instead of starting empty. Logs: `journalctl -u wysecloud-init`.
@@ -147,17 +192,11 @@ either one may be mounted.
 - Relabel an existing disk (works while mounted):
   `sudo btrfs filesystem label /var/mnt/data wysecloud-data`.
 
-After changing `bootstrap/` or `etc/`, run `bootstrap/build.sh` and commit
-`bootstrap/config.ign`. A stale `config.ign` is corrected by the first sync,
-but files deleted from the repo since the last build would linger.
-
 A file in `bootstrap/files/` or `etc/` whose path already exists in the FCOS
 image (e.g. `/etc/rpm-ostreed.conf`) must be listed under `storage.files` in
 `config.bu` with `overwrite: true`, otherwise Ignition fails on first boot.
 
 ## TODO
 
-- CI-validate the Ignition config on every push: rebuild `config.ign` from
-  `config.bu`, fail if it differs from the committed file, run
-  `ignition-validate`, and boot it in a FCOS VM to catch runtime errors such as
+- Boot-test `config.ign` in a FCOS VM in CI to catch runtime errors such as
   writing over existing files.

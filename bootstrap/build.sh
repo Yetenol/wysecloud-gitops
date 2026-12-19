@@ -1,6 +1,6 @@
 #!/bin/bash
-# Build bootstrap/config.ign from bootstrap/config.bu. Commit the result: the
-# installer fetches it from GitHub. Rebuild whenever bootstrap/ or etc/ changes.
+# Build bootstrap/config.ign from bootstrap/config.bu. Do not commit the result:
+# CI builds it on every push to main and publishes it as a release asset.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 podman run --rm -i -v "$PWD":/pwd:z -w /pwd quay.io/coreos/butane:release \

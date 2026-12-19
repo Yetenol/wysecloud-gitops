@@ -72,7 +72,7 @@ rm -f /usr/local/bin/wysecloud-restore \
   if [ -x "$f" ]; then mode=0755; else mode=0644; fi
   install -D -m "$mode" "$f" "/$f"
 done)
-(cd etc && find * -type f | while read -r f; do install -D -m 0644 "$f" "/etc/$f"; done)
+(cd etc && find . -type f -printf '%P\n' | while read -r f; do install -D -m 0644 "$f" "/etc/$f"; done)
 systemctl daemon-reload
 systemd-tmpfiles --create /etc/tmpfiles.d/wysecloud-gitops.conf
 systemctl enable wysecloud-init.service wysecloud-backup.timer
