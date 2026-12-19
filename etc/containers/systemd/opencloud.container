@@ -17,8 +17,6 @@ Environment=OC_INSECURE=true
 Environment=PROXY_HTTP_ADDR=0.0.0.0:9200
 Environment=PROXY_TRANSPORT_TLS_CERT=/var/lib/opencloud/tls/server.crt
 Environment=PROXY_TRANSPORT_TLS_KEY=/var/lib/opencloud/tls/server.key
-# TEMPORARY for Nextcloud migration - remove afterwards
-Environment=PROXY_ENABLE_BASIC_AUTH=true
 AutoUpdate=registry
 
 [Service]
