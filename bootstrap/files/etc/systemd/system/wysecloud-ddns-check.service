@@ -10,4 +10,4 @@ Type=oneshot
 ExecStart=/usr/local/bin/wysecloud-ddns check
 EnvironmentFile=/var/mnt/data/@traefik/secrets/dns.env
 Environment=DDNS_DOMAIN=yetenol.de
-Environment="DDNS_NAMES=*"
+Environment="DDNS_NAMES=* @"
