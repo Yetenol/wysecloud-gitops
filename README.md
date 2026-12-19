@@ -16,7 +16,7 @@ jj git push --named miniflux=@
 
 Changes to `bootstrap/` are not synced: they apply on the next reinstall, or install them by hand.
 
-**Add a service**: besides its quadlet, keep its data and secrets in a `@<name>` subvolume on the data disk, open its port in `etc/sysconfig/nftables.conf`, generate its secrets in `wysecloud-init` and add the subvolume to `SUBVOLS` in `wysecloud-backup` and `wysecloud-offsite`.
+**Add a service**: besides its quadlet, keep its data and secrets in a `@<name>` subvolume on the data disk. To serve it on `https://<name>.yetenol.de`, add `Network=proxy.network` to the quadlet and a route file `etc/traefik/dynamic/<name>.yml`, as Immich does: no port to open and no new certificate needed (see [docs/reverse-proxy.md](docs/reverse-proxy.md)). Also generate its secrets in `wysecloud-init` and add the subvolume to `SUBVOLS` in `wysecloud-backup` and `wysecloud-offsite`.
 
 ## Reinstall
 
