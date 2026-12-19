@@ -18,6 +18,12 @@ Changes to `bootstrap/` are not synced: they apply on the next reinstall, or ins
 
 **Add a service**: besides its quadlet, keep its data and secrets in a `@<name>` subvolume on the data disk, open its port in `etc/sysconfig/nftables.conf`, generate its secrets in `wysecloud-init` and add the subvolume to `SUBVOLS` in `wysecloud-backup` and `wysecloud-offsite`.
 
+## Automatic updates
+
+- **Fedora CoreOS**: Zincati installs new releases and reboots daily between 04:00 and 05:00 ([`55-updates-strategy.toml`](etc/zincati/config.d/55-updates-strategy.toml)). Go back to the previous deployment with `sudo rpm-ostree rollback --reboot`.
+- **Containers**: `podman-auto-update.timer` (enabled in [`config.bu`](bootstrap/config.bu)) runs daily around midnight. It pulls the newest image of the tag of every quadlet with `AutoUpdate=registry` and restarts the service. If the restart fails, Podman goes back to the previous image; then old images are pruned. A restart only counts as failed if systemd says so: with `Notify=healthy` that is a health check that does not pass within `TimeoutStartSec`, without it only a container that exits right away. See what would update with `sudo podman auto-update --dry-run`.
+- **Pinned images** (by version tag or `@sha256:` digest) never update on their own: change them in a PR. Immich's are explained in [`immich-upgrading.md`](docs/immich-upgrading.md).
+
 ## Reinstall
 
 Pick the eMMC in the **F12** boot menu (it is disabled in the BIOS boot order). It wipes the SSD without a prompt and reboots; the containers start on the existing data disk. `wysecloud-ssh-host-keys` restores the SSH host keys from `@ssh` on the data disk before sshd starts, so clients see no host key warning. Afterwards set up `/etc/wysecloud/offsite.env` again (see `wysecloud-offsite`).
