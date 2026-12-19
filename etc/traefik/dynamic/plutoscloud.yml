@@ -1,0 +1,21 @@
+# The bare domain https://yetenol.de goes to Nextcloud on plutoscloud, a
+# separate host in the LAN. plutoscloud only speaks https (Apache redirects
+# http), so Traefik connects over TLS and checks its Let's Encrypt
+# certificate for yetenol.de. plutoscloud renews that certificate itself
+# over HTTP-01 on port 80, which the FRITZ!Box still forwards to it.
+http:
+  routers:
+    plutoscloud:
+      rule: Host(`yetenol.de`)
+      entryPoints: [websecure]
+      service: plutoscloud
+  services:
+    plutoscloud:
+      loadBalancer:
+        serversTransport: plutoscloud
+        servers:
+          - url: https://plutoscloud.fritz.box
+  serversTransports:
+    plutoscloud:
+      # The certificate is for yetenol.de, not for the IP
+      serverName: yetenol.de

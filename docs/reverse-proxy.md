@@ -51,6 +51,7 @@
 - `etc/containers/systemd/traefik.container`: publishes 80 and 443. Its static config is `Environment=TRAEFIK_*`. It stays off until `dns.env` exists.
 - `etc/traefik/dynamic/`: mounted read-only at `/dynamic`.
   - `immich.yml`, `opencloud.yml`: one router and one service each, pointing at `http://<container name>:<port>`.
+  - `plutoscloud.yml`: the bare `yetenol.de` goes to Nextcloud on plutoscloud, another host in the LAN, at `https://plutoscloud.fritz.box`. plutoscloud only speaks https, so Traefik checks its certificate with `serverName: yetenol.de`. plutoscloud renews that certificate itself over HTTP-01, so port 80 on the FRITZ!Box must stay shared with plutoscloud.
   - `middlewares.yml`: `security-headers`, attached to the `websecure` entrypoint, so every route gets it.
 - The mount uses lowercase `z` (shared label), so files the sync adds later stay readable to the container.
 - `/var/mnt/data/@traefik/secrets/dns.env`: created by hand, mode 0600, never committed:
