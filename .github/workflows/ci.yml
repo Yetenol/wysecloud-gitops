@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: bootstrap/check.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: config.ign
+          path: bootstrap/config.ign
+          if-no-files-found: error
+
+  # Publish the checked config.ign as the latest release, unless it is
+  # unchanged. Installers fetch releases/latest/download/config.ign.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: config.ign
+          path: new
+      - name: Create release if config.ign changed
+        run: |
+          if gh release download --pattern config.ign --dir old 2>/dev/null \
+             && cmp -s old/config.ign new/config.ign; then
+            echo "config.ign equals the latest release, nothing to do"
+            exit 0
+          fi
+          tag="config-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
+          gh release create "$tag" new/config.ign --latest --target "$GITHUB_SHA" \
+            --title "$tag" --notes "config.ign built from $GITHUB_SHA"
