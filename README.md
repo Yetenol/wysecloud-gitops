@@ -25,6 +25,7 @@ Pick the eMMC in the **F12** boot menu (it is disabled in the BIOS boot order). 
 The eMMC holds the stock [live ISO](https://docs.fedoraproject.org/en-US/fedora-coreos/bare-metal/) with these kernel arguments (`coreos-installer iso kargs modify`). Rewrite it when `config.bu`'s Butane version is raised; the same image on a USB stick works as a fallback.
 
 ```
+# set install_dev by-id, never /dev/sdX: sda/sdb swap with the data disk attached, and this disk gets wiped
 coreos.inst.install_dev=/dev/disk/by-id/ata-INTEL_SSDSCKKF256H6L_BTLY63710SLD256J
 coreos.inst.ignition_url=https://github.com/Yetenol/wysecloud-gitops/releases/latest/download/config.ign
 ```
