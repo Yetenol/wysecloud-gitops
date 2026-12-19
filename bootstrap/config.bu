@@ -27,6 +27,9 @@ storage:
       overwrite: true
     - path: /etc/sysconfig/nftables.conf
       overwrite: true
+    # NetworkManager ignores keyfiles that others can read
+    - path: /etc/NetworkManager/system-connections/wired.nmconnection
+      mode: 0600
   links:
     - path: /etc/localtime
       target: ../usr/share/zoneinfo/Europe/Berlin
