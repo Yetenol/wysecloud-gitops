@@ -1,0 +1,19 @@
+# The wired LAN connection, replacing NetworkManager's automatic
+# "Wired connection 1". Only change from the defaults: a fixed IPv6 interface
+# ID, so wysecloud's address is <LAN prefix>::443 whatever the prefix is. With
+# the default (stable-privacy) the ID changes along with the prefix, which
+# breaks the FRITZ!Box IPv6 port share and the AAAA record (wysecloud-ddns).
+# NetworkManager ignores keyfiles that are not mode 0600 (config.bu sets it).
+[connection]
+id=wired
+uuid=e5e29d8d-7fa9-40be-b3e7-5ca28da20646
+type=ethernet
+autoconnect=true
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+addr-gen-mode=eui64
+token=::443

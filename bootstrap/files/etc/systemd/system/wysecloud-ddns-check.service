@@ -1,0 +1,13 @@
+[Unit]
+Description=Check the Porkbun records against the current addresses
+RequiresMountsFor=/var/mnt/data
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/var/mnt/data/@traefik/secrets/dns.env
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/wysecloud-ddns check
+EnvironmentFile=/var/mnt/data/@traefik/secrets/dns.env
+Environment=DDNS_DOMAIN=yetenol.de
+Environment="DDNS_NAMES=*"
