@@ -1,0 +1,14 @@
+[Unit]
+Description=Restore the SSH host keys from the data disk, so a reinstall keeps them
+# Without the data disk this fails and sshd-keygen generates new keys: logins
+# still work, with a host key warning.
+RequiresMountsFor=/var/mnt/data
+Before=sshd-keygen@rsa.service sshd-keygen@ecdsa.service sshd-keygen@ed25519.service sshd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/wysecloud-ssh-host-keys
+
+[Install]
+WantedBy=sshd.service

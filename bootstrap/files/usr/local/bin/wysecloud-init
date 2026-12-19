@@ -12,6 +12,7 @@
 #     data/                     library, upload, profile, backups (Immich's DB dumps)
 #   @immich-cache/              not backed up, kept so a reinstall needs no rebuild
 #     thumbs/ encoded-video/
+#   @ssh/                       SSH host keys (wysecloud-ssh-host-keys, before sshd)
 #
 # On a normal boot and on a reinstall this only checks. It creates what is
 # missing only on a brand-new disk, and refuses to generate secrets next to
