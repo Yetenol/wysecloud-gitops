@@ -1,6 +1,6 @@
 # DynDNS
 
-**Goal**: the A and AAAA records for `*.yetenol.de` at Porkbun follow the public addresses as soon as they change: the FRITZ!Box's IPv4, and wysecloud's own IPv6 address.
+**Goal**: the A and AAAA records for `yetenol.de` and `*.yetenol.de` at Porkbun follow the public addresses as soon as they change: the FRITZ!Box's IPv4, and wysecloud's own IPv6 address.
 
 **Decision**: the FRITZ!Box's own DynDNS client calls `wysecloud-ddns` on wysecloud over the LAN as soon as its addresses change. The script updates Porkbun through its API. An hourly timer checks the records too, in case a call was missed. The IPv6 interface ID is fixed (`::443`), so the AAAA address follows from the prefix the FRITZ!Box sends.
 
@@ -41,7 +41,7 @@
 - **`wysecloud-ddns.socket`** listens on 8245. Systemd starts `wysecloud-ddns@.service` for each connection, with the connection as stdin and stdout. `wysecloud-ddns serve` reads one request, checks the key, and answers `good`, or `911` if Porkbun failed, so the FRITZ!Box shows the error and tries again later.
 - **Firewall**: 8245 is open only for the FRITZ!Box (`10.0.0.1`). The key is a second check: the call is plain HTTP on the LAN.
 - **`wysecloud-ddns-check.timer`**: at boot and hourly, `wysecloud-ddns check` gets the IPv4 from Porkbun's ping API and the prefix from the interface, and fixes the records if they differ. This covers calls made while wysecloud was down or Porkbun failed.
-- **Records**: A and AAAA for `*` (`DDNS_NAMES` in the units). They are created if missing and edited only if they differ, with Porkbun's minimum TTL of 600 s. So after a change, resolvers can return the old address for up to 10 minutes. Explicit records such as `photos` take precedence over the wildcard: delete them, or add them to `DDNS_NAMES`.
+- **Records**: A and AAAA for `*` and for the bare `yetenol.de`, which the wildcard does not cover (`DDNS_NAMES="* @"` in the units). They are created if missing and edited only if they differ, with Porkbun's minimum TTL of 600 s. So after a change, resolvers can return the old address for up to 10 minutes. Explicit records such as `photos` take precedence over the wildcard: delete them, or add them to `DDNS_NAMES`.
 - **Secrets**: `/var/mnt/data/@traefik/secrets/dns.env` (mode 0600) holds the Porkbun keys for Traefik and this script, and the key the FRITZ!Box sends:
   ```
   DDNS_KEY=<openssl rand -hex 24>

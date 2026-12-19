@@ -7,7 +7,7 @@ ExecStart=/usr/local/bin/wysecloud-ddns serve
 # Porkbun API keys and DDNS_KEY, the password the FRITZ!Box sends
 EnvironmentFile=/var/mnt/data/@traefik/secrets/dns.env
 Environment=DDNS_DOMAIN=yetenol.de
-Environment="DDNS_NAMES=*"
+Environment="DDNS_NAMES=* @"
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal

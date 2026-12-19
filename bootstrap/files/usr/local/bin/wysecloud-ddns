@@ -20,7 +20,8 @@
 #   DDNS_KEY       the password the FRITZ!Box sends as <pass>
 # From the units:
 #   DDNS_DOMAIN    yetenol.de
-#   DDNS_NAMES     subdomains to update, space separated, "*" is the wildcard
+#   DDNS_NAMES     names to update, space separated: "*" is the wildcard,
+#                  "@" the bare domain
 set -euo pipefail
 
 API=https://api.porkbun.com/api/json/v3
@@ -87,7 +88,9 @@ address6() {  # address6 <prefix> -> prefix + this host's fixed interface ID
 
 set_record() {  # set_record <A|AAAA> <name> <content>
   local type=$1 name=$2 want=$3 fqdn="$2.$DOMAIN" cur same=yes c
-  cur=$(porkbun "$API/dns/retrieveByNameType/$DOMAIN/$type/$name" | jq -r '.records[].content') || return 1
+  # Porkbun addresses the bare domain by leaving the subdomain out
+  if [ "$name" = @ ]; then name="" fqdn=$DOMAIN; fi
+  cur=$(porkbun "$API/dns/retrieveByNameType/$DOMAIN/$type${name:+/$name}" | jq -r '.records[].content') || return 1
   if [ -z "$cur" ]; then
     porkbun "$API/dns/create/$DOMAIN" \
       "$(jq -nc --arg n "$name" --arg t "$type" --arg c "$want" --arg ttl "$TTL" \
@@ -100,7 +103,7 @@ set_record() {  # set_record <A|AAAA> <name> <content>
     [ "$c" = "$want" ] || same=no
   done <<<"$cur"
   if [ "$same" = yes ] && [ "$(wc -l <<<"$cur")" -eq 1 ]; then return 0; fi
-  porkbun "$API/dns/editByNameType/$DOMAIN/$type/$name" \
+  porkbun "$API/dns/editByNameType/$DOMAIN/$type${name:+/$name}" \
     "$(jq -nc --arg c "$want" --arg ttl "$TTL" '{content: $c, ttl: $ttl}')" >/dev/null || return 1
   log "$type $fqdn: $(tr '\n' ' ' <<<"$cur")-> $want"
 }
