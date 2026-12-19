@@ -1,0 +1,59 @@
+[Unit]
+Description=Traefik reverse proxy (HTTPS on 443, Let's Encrypt via DNS-01)
+RequiresMountsFor=/var/mnt/data
+# DNS challenge provider and its API keys, created by hand (mode 0600):
+#   TRAEFIK_CERTIFICATESRESOLVERS_LE_ACME_DNSCHALLENGE_PROVIDER=porkbun
+#   PORKBUN_API_KEY=pk1_...
+#   PORKBUN_SECRET_API_KEY=sk1_...
+ConditionPathExists=/var/mnt/data/@traefik/secrets/dns.env
+
+[Container]
+Image=docker.io/library/traefik:v3
+ContainerName=traefik
+Network=proxy.network
+PublishPort=80:80
+PublishPort=443:443
+EnvironmentFile=/var/mnt/data/@traefik/secrets/dns.env
+# acme.json: Let's Encrypt account key and certificates
+Volume=/var/mnt/data/@traefik/acme:/acme:Z
+# Routes and middlewares, one file per service (etc/traefik/dynamic/ in the
+# repo). Lowercase z: the gitops sync adds files to this directory while
+# Traefik runs, and they must stay readable without a relabel.
+Volume=/etc/traefik/dynamic:/dynamic:ro,z
+# Static configuration, all as environment variables: Traefik reads only one
+# source (file, flags or environment), and the environment can be combined
+# with dns.env above.
+Environment=TRAEFIK_ENTRYPOINTS_WEB_ADDRESS=:80
+Environment=TRAEFIK_ENTRYPOINTS_WEB_HTTP_REDIRECTIONS_ENTRYPOINT_TO=websecure
+Environment=TRAEFIK_ENTRYPOINTS_WEB_HTTP_REDIRECTIONS_ENTRYPOINT_SCHEME=https
+Environment=TRAEFIK_ENTRYPOINTS_WEBSECURE_ADDRESS=:443
+Environment=TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_TLS_CERTRESOLVER=le
+# Every route on 443 gets the security headers from middlewares.yml
+Environment=TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_MIDDLEWARES=security-headers@file
+# One wildcard certificate for every service: a new route needs no new
+# certificate, and the subdomains do not show up in the public CT logs
+Environment=TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_TLS_DOMAINS_0_MAIN=yetenol.de
+Environment=TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_TLS_DOMAINS_0_SANS=*.yetenol.de
+# Large uploads (Immich videos, OpenCloud files) take longer than the 60 s default
+Environment=TRAEFIK_ENTRYPOINTS_WEBSECURE_TRANSPORT_RESPONDINGTIMEOUTS_READTIMEOUT=0
+Environment=TRAEFIK_ENTRYPOINTS_WEBSECURE_TRANSPORT_RESPONDINGTIMEOUTS_IDLETIMEOUT=600s
+Environment=TRAEFIK_CERTIFICATESRESOLVERS_LE_ACME_STORAGE=/acme/acme.json
+# Check the TXT record on public resolvers, not the FRITZ!Box
+Environment=TRAEFIK_CERTIFICATESRESOLVERS_LE_ACME_DNSCHALLENGE_RESOLVERS=1.1.1.1:53,9.9.9.9:53
+# Routes come from files, not from the Podman socket: Traefik gets no access
+# to Podman, and a changed route is picked up without a restart
+Environment=TRAEFIK_PROVIDERS_FILE_DIRECTORY=/dynamic
+Environment=TRAEFIK_PROVIDERS_FILE_WATCH=true
+Environment=TRAEFIK_PING=true
+HealthCmd=traefik healthcheck --ping
+HealthInterval=30s
+HealthStartupCmd=traefik healthcheck --ping
+HealthStartupInterval=2s
+Notify=healthy
+AutoUpdate=registry
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

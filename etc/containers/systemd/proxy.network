@@ -1,0 +1,8 @@
+# Shared network between Traefik and every service it exposes. A service joins
+# it with Network=proxy.network; its route is a file in /etc/traefik/dynamic/.
+# Traefik reaches it by container name (aardvark-dns on this network).
+[Network]
+NetworkName=proxy
+# Dual stack: without an IPv6 subnet (Podman picks a ULA one), netavark only
+# forwards the published ports 80 and 443 over IPv4.
+IPv6=true

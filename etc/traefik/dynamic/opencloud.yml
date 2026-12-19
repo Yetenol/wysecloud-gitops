@@ -1,0 +1,13 @@
+# OpenCloud on https://files.yetenol.de. Traefik reaches the container by its
+# name over proxy.network (opencloud.container).
+http:
+  routers:
+    opencloud:
+      rule: Host(`files.yetenol.de`)
+      entryPoints: [websecure]
+      service: opencloud
+  services:
+    opencloud:
+      loadBalancer:
+        servers:
+          - url: http://opencloud:9200

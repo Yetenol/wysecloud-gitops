@@ -14,6 +14,9 @@
   "library": {
     "scan": { "enabled": true, "cronExpression": "10 * * * *" }
   },
+  "server": {
+    "externalDomain": "https://photos.yetenol.de"
+  },
   "storageTemplate": {
     "enabled": true,
     "template": "{{y}}/{{MM}}/{{dd}}/{{filename}}"

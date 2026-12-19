@@ -1,0 +1,13 @@
+# Immich on https://photos.yetenol.de. Traefik reaches the container by its
+# name over proxy.network (immich-server.container).
+http:
+  routers:
+    immich:
+      rule: Host(`photos.yetenol.de`)
+      entryPoints: [websecure]
+      service: immich
+  services:
+    immich:
+      loadBalancer:
+        servers:
+          - url: http://immich_server:2283

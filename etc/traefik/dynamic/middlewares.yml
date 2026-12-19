@@ -1,0 +1,15 @@
+# Middlewares shared by every route. security-headers is attached to the
+# websecure entrypoint in traefik.container, so routes need not list it.
+http:
+  middlewares:
+    security-headers:
+      headers:
+        # HSTS: browsers refuse plain http for this long. Start short; raise
+        # to 31536000 (1 year) once everything works over https.
+        stsSeconds: 300
+        stsIncludeSubdomains: true
+        contentTypeNosniff: true
+        # SAMEORIGIN, not DENY: OpenCloud frames its own pages (apps, token
+        # renewal). Other sites may not frame either service.
+        customFrameOptionsValue: SAMEORIGIN
+        referrerPolicy: strict-origin-when-cross-origin
