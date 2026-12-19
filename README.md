@@ -20,7 +20,7 @@ Changes to `bootstrap/` are not synced: they apply on the next reinstall, or ins
 
 ## Reinstall
 
-Pick the eMMC in the **F12** boot menu (it is disabled in the BIOS boot order). It wipes the SSD without a prompt and reboots; the containers start on the existing data disk. Afterwards set up `/etc/wysecloud/offsite.env` again (see `wysecloud-offsite`).
+Pick the eMMC in the **F12** boot menu (it is disabled in the BIOS boot order). It wipes the SSD without a prompt and reboots; the containers start on the existing data disk. `wysecloud-ssh-host-keys` restores the SSH host keys from `@ssh` on the data disk before sshd starts, so clients see no host key warning. Afterwards set up `/etc/wysecloud/offsite.env` again (see `wysecloud-offsite`).
 
 The eMMC holds the stock [live ISO](https://docs.fedoraproject.org/en-US/fedora-coreos/bare-metal/) with these kernel arguments (`coreos-installer iso kargs modify`). Rewrite it when `config.bu`'s Butane version is raised; the same image on a USB stick works as a fallback.
 

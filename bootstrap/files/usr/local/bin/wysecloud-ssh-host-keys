@@ -1,0 +1,36 @@
+#!/bin/bash
+# Keep the SSH host keys on the data disk (@ssh), so a reinstalled SSD keeps
+# the server's identity and clients get no "host key changed" warning. Runs
+# before sshd-keygen, which then finds the keys and generates none.
+#   @ssh has keys: copy them to /etc/ssh (after a reinstall; else a no-op)
+#   @ssh is empty: save /etc/ssh's keys there, generating missing ones first
+# The repo is public: the private keys must never go there.
+set -euo pipefail
+
+DATA=${DATA:-/var/mnt/data}
+STORE=$DATA/@ssh
+ETC=${SSH_ETC:-/etc/ssh}
+
+mountpoint -q "$DATA" || { echo "$DATA is not mounted, sshd generates new host keys" >&2; exit 1; }
+[ -d "$STORE" ] || { btrfs subvolume create "$STORE" >/dev/null; echo "created $STORE"; }
+chmod 0700 "$STORE"
+
+shopt -s nullglob
+keys=("$STORE"/ssh_host_*_key)
+if [ "${#keys[@]}" -eq 0 ]; then
+  ssh-keygen -A   # generates only the missing key types
+  for k in "$ETC"/ssh_host_*_key; do
+    cp -p "$k" "$k.pub" "$STORE/"
+    echo "saved ${k##*/} to $STORE"
+  done
+  exit 0
+fi
+
+for k in "${keys[@]}"; do
+  n=${k##*/}
+  cmp -s "$k" "$ETC/$n" && cmp -s "$k.pub" "$ETC/$n.pub" && continue
+  install -m 0600 -o root -g root "$k" "$ETC/$n"
+  install -m 0644 -o root -g root "$k.pub" "$ETC/$n.pub"
+  restorecon "$ETC/$n" "$ETC/$n.pub"
+  echo "restored $n from $STORE"
+done

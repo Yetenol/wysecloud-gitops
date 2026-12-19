@@ -35,6 +35,8 @@ systemd:
   units:
     - name: var-mnt-data.mount
       enabled: true
+    - name: wysecloud-ssh-host-keys.service
+      enabled: true
     - name: nftables.service
       enabled: true
     - name: wysecloud-init.service
