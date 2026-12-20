@@ -3,7 +3,7 @@ Description=Check the data disk layout, create it on a brand-new disk
 RequiresMountsFor=/var/mnt/data
 After=network-online.target
 Wants=network-online.target
-Before=immich-postgres.service immich-server.service immich-folder-albums.service opencloud.service
+Before=immich-postgres.service immich-server.service immich-folder-albums.service opencloud.service miniflux-postgres.service miniflux.service
 
 [Service]
 Type=oneshot
@@ -14,4 +14,4 @@ TimeoutStartSec=15min
 
 [Install]
 # Never start on a missing data disk or with mismatched secrets
-RequiredBy=immich-postgres.service immich-server.service immich-folder-albums.service opencloud.service
+RequiredBy=immich-postgres.service immich-server.service immich-folder-albums.service opencloud.service miniflux-postgres.service miniflux.service
