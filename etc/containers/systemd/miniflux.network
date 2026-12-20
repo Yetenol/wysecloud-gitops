@@ -1,0 +1,3 @@
+# Private network between Miniflux and its own Postgres
+[Network]
+NetworkName=miniflux

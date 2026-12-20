@@ -12,6 +12,9 @@
 #     data/                     library, upload, profile, backups (Immich's DB dumps)
 #   @immich-cache/              not backed up, kept so a reinstall needs no rebuild
 #     thumbs/ encoded-video/
+#   @miniflux/                  snapshotted and backed up
+#     secrets/                  db.env (DB password and URL), admin.env (first user)
+#     postgres/                 Miniflux database (nodatacow)
 #   @traefik/                   reverse proxy
 #     secrets/dns.env           Porkbun API keys (Let's Encrypt, wysecloud-ddns) and
 #                               DDNS_KEY for the FRITZ!Box, created by hand
@@ -28,6 +31,7 @@ QUADLETS=${QUADLETS:-/etc/containers/systemd}
 OC=$DATA/@opencloud
 IM=$DATA/@immich
 CACHE=$DATA/@immich-cache
+MF=$DATA/@miniflux
 OC_UID=1000            # user in the OpenCloud image
 
 die() { echo "$*" >&2; exit 1; }
@@ -84,6 +88,30 @@ if [ ! -e "$OC/tls/server.key" ]; then
   chmod 0644 "$OC/tls/server.crt"
   chown "$OC_UID:$OC_UID" "$OC/tls/server.key" "$OC/tls/server.crt"
   echo "generated self-signed certificate in $OC/tls"
+fi
+
+# --- Miniflux ---------------------------------------------------------------
+subvol "$MF"
+install -d -m 0700 "$MF/secrets"
+if [ ! -d "$MF/postgres" ]; then
+  mkdir "$MF/postgres"
+  chattr +C "$MF/postgres" || echo "warning: could not set nodatacow on $MF/postgres"
+fi
+
+if [ ! -e "$MF/secrets/db.env" ]; then
+  empty "$MF/postgres" \
+    || die "$MF/secrets/db.env is missing but $MF/postgres has a database. Restore db.env; a new password would not match."
+  pw=$(openssl rand -hex 24)
+  (umask 077
+   printf 'POSTGRES_PASSWORD=%s\nDATABASE_URL=postgres://miniflux:%s@miniflux_postgres/miniflux?sslmode=disable\n' \
+     "$pw" "$pw" > "$MF/secrets/db.env")
+  echo "generated $MF/secrets/db.env"
+fi
+if [ ! -e "$MF/secrets/admin.env" ]; then
+  # Read by Miniflux only while the user does not exist; changing the
+  # password in the web UI later does not update this file.
+  (umask 077; printf 'ADMIN_USERNAME=admin\nADMIN_PASSWORD=%s\n' "$(openssl rand -base64 18)" > "$MF/secrets/admin.env")
+  echo "generated $MF/secrets/admin.env (first Miniflux user)"
 fi
 
 # --- Traefik ----------------------------------------------------------------
