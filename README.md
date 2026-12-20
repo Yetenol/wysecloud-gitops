@@ -3,7 +3,7 @@
 [![OpenCloud](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ffiles.yetenol.de%2Fstatus.php&query=%24.productversion&prefix=v&label=OpenCloud)](https://files.yetenol.de)
 [![Immich](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fphotos.yetenol.de%2Fapi%2Fserver%2Fversion-history&query=%24%5B0%5D.version&prefix=v&label=Immich)](https://photos.yetenol.de)
 
-Home server `wysecloud` as code: Fedora CoreOS running Podman quadlets. `etc/` is synced to the server's `/etc` within 5 minutes of a merge to `main`; `bootstrap/` builds the install config. Data and secrets live on the USB data disk, so the SSD can be reinstalled without a restore. The repo is public: never commit secrets.
+Home server `wysecloud` as code: Fedora CoreOS running Podman quadlets. `etc/` and `usr/local/` are synced to the server within 5 minutes of a merge to `main`, systemd units included; `bootstrap/` builds the install config from them. Data and secrets live on the USB data disk, so the SSD can be reinstalled without a restore. The repo is public: never commit secrets.
 
 ## Configure the server
 
@@ -17,7 +17,7 @@ bootstrap/check.sh
 jj git push --named miniflux=@
 ```
 
-Changes to `bootstrap/` are not synced: they apply on the next reinstall, or install them by hand.
+Units go in `etc/systemd/system/` and scripts in `usr/local/bin/`. Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced: the user and its SSH key, the network keyfile in `bootstrap/files/`, the timezone and which units are enabled. A wrong push there could lock the server out, so apply those changes by hand or reinstall.
 
 **Add a service**: besides its quadlet, keep its data and secrets in a `@<name>` subvolume on the data disk. To serve it on `https://<name>.yetenol.de`, add `Network=proxy.network` to the quadlet and a route file `etc/traefik/dynamic/<name>.yml`, as Immich does: no port to open and no new certificate needed (see [docs/reverse-proxy.md](docs/reverse-proxy.md)). Also generate its secrets in `wysecloud-init` and add the subvolume to `SUBVOLS` in `wysecloud-backup` and `wysecloud-offsite`.
 

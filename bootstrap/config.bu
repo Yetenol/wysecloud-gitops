@@ -1,6 +1,12 @@
 # Complete install config (paths relative to the repo root). No secrets and no
 # state: both live on the data disk, which the services use directly.
 # Build with bootstrap/build.sh; do not commit config.ign, CI publishes it.
+#
+# etc/ and usr/local/ are also kept current by wysecloud-gitops-sync. Only what
+# is set here directly needs a reinstall or a change by hand: the user and its
+# SSH key, the network keyfile (bootstrap/files), the timezone link, and which
+# units are enabled. The first ones are kept out of the sync on purpose: a wrong
+# push could lock the server out for good.
 variant: fcos
 version: 1.6.0
 passwd:
@@ -18,8 +24,11 @@ storage:
     - local: bootstrap/files
     - local: etc
       path: /etc
+    - local: usr/local
+      path: /usr/local
   # Files from the trees default to overwrite: false, and Ignition fails if the
   # path already exists in the image. Replace the image's defaults explicitly.
+  # Executable files from the trees get mode 0755, others 0644.
   files:
     - path: /etc/hostname
       overwrite: true

@@ -1,9 +1,11 @@
 #!/bin/bash
-# Pull the wysecloud-gitops repo and apply its etc/ tree to /etc.
+# Pull the wysecloud-gitops repo and apply its etc/ and usr/local/ trees to
+# /etc and /usr/local.
 #
-# - Every file under etc/ in the repo is installed to the same path under /etc
-#   if its content differs. Files deleted from the repo are deleted from /etc.
-#   Files in /etc that the repo never listed are left alone.
+# - Every file under etc/ and usr/local/ in the repo is installed to the same
+#   path if its content or mode differs (0755 if executable in git, else 0644).
+#   Files deleted from the repo are deleted. Files the repo never listed are
+#   left alone.
 # - Quadlets are validated with the quadlet generator before anything is applied.
 # - A changed .container file restarts its service; a changed .network/.volume/...
 #   file starts its service; any other changed file restarts every .container
@@ -12,6 +14,11 @@
 #   applied and loaded with `nft -f` when changed. Not `systemctl reload
 #   nftables`: that flushes the whole ruleset, including Podman's tables.
 # - A changed /etc/zincati/ file restarts zincati.
+# - A deleted unit in /etc/systemd/system is stopped and disabled.
+# - Scripts in /usr/local/bin need nothing: the next run uses the new file.
+#   This script can update itself: `install` writes a new file, the running
+#   bash keeps reading the old one.
+# - A changed /etc/hostname is applied with hostnamectl.
 set -euo pipefail
 
 REPO=${REPO:-https://github.com/Yetenol/wysecloud-gitops.git}
@@ -19,6 +26,8 @@ BRANCH=${BRANCH:-main}
 DIR=${DIR:-/var/lib/wysecloud-gitops}   # bare clone
 ROOT=${ROOT:-}                          # target prefix, only for testing
 QUADLETS=/etc/containers/systemd
+UNITS=/etc/systemd/system
+TREES=(etc usr/local)
 
 unit() {  # quadlet file -> generated service name
   local f=${1##*/}
@@ -35,7 +44,7 @@ old=$(cat "$DIR/deployed" 2>/dev/null || git -C "$DIR" hash-object -t tree /dev/
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-git -C "$DIR" archive "$new" etc | tar -x -C "$tmp"
+git -C "$DIR" archive "$new" "${TREES[@]}" | tar -x -C "$tmp"
 
 if ! out=$(QUADLET_UNIT_DIRS="$tmp$QUADLETS" /usr/libexec/podman/quadlet -dryrun 2>&1 >/dev/null); then
   echo "Quadlet validation failed for ${new:0:7}, nothing applied:" >&2
@@ -53,18 +62,20 @@ changed=()
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   if [[ /$f == $QUADLETS/* ]]; then systemctl stop "$(unit "$f")" || true; fi
+  if [[ /$f == $UNITS/* ]]; then systemctl disable --now "${f##*/}" || true; fi
   rm -f "$ROOT/$f"
   echo "removed /$f"
   changed+=("/$f")
-done < <(git -C "$DIR" diff --no-renames --diff-filter=D --name-only "$old" "$new" -- etc)
+done < <(git -C "$DIR" diff --no-renames --diff-filter=D --name-only "$old" "$new" -- "${TREES[@]}")
 
 while IFS= read -r f; do
-  if ! cmp -s "$tmp/$f" "$ROOT/$f"; then
-    install -D -m 0644 "$tmp/$f" "$ROOT/$f"
+  if [ -x "$tmp/$f" ]; then mode=755; else mode=644; fi
+  if ! cmp -s "$tmp/$f" "$ROOT/$f" || [ "$(stat -c %a "$ROOT/$f")" != "$mode" ]; then
+    install -D -m "$mode" "$tmp/$f" "$ROOT/$f"
     echo "updated /$f"
     changed+=("/$f")
   fi
-done < <(git -C "$DIR" ls-tree -r --name-only "$new" -- etc)
+done < <(git -C "$DIR" ls-tree -r --name-only "$new" -- "${TREES[@]}")
 
 if [ ${#changed[@]} -gt 0 ]; then
   systemctl daemon-reload
@@ -73,7 +84,9 @@ if [ ${#changed[@]} -gt 0 ]; then
 
   quadlets=()
   for p in "${changed[@]}"; do
-    if [[ $p == /etc/sysconfig/nftables.conf ]]; then
+    if [[ $p == /etc/hostname ]]; then
+      if [ -e "$ROOT$p" ]; then echo "setting hostname"; hostnamectl hostname "$(cat "$ROOT$p")"; fi
+    elif [[ $p == /etc/sysconfig/nftables.conf ]]; then
       if [ -e "$ROOT$p" ]; then echo "loading $p"; nft -f "$ROOT$p"; fi
     elif [[ $p == /etc/zincati/* ]]; then
       echo "restarting zincati.service"; systemctl restart zincati.service
