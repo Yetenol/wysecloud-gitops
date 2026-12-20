@@ -2,11 +2,11 @@
 # state: both live on the data disk, which the services use directly.
 # Build with bootstrap/build.sh; do not commit config.ign, CI publishes it.
 #
-# etc/ and usr/local/ are also kept current by wysecloud-gitops-sync. Only what
-# is set here directly needs a reinstall or a change by hand: the user and its
-# SSH key, the network keyfile (bootstrap/files), the timezone link, and which
-# units are enabled. The first ones are kept out of the sync on purpose: a wrong
-# push could lock the server out for good.
+# etc/ and usr/local/ are also kept current by wysecloud-gitops-sync, units and
+# their enablement (etc/systemd/system-preset) included. Only what is set here
+# directly needs a reinstall or a change by hand: the user and its SSH key, the
+# network keyfile (bootstrap/files), the timezone link. These are kept out of
+# the sync on purpose: a wrong push could lock the server out for good.
 variant: fcos
 version: 1.6.0
 passwd:
@@ -43,23 +43,5 @@ storage:
     - path: /etc/localtime
       target: ../usr/share/zoneinfo/Europe/Berlin
       overwrite: true
-systemd:
-  units:
-    - name: var-mnt-data.mount
-      enabled: true
-    - name: wysecloud-ssh-host-keys.service
-      enabled: true
-    - name: nftables.service
-      enabled: true
-    - name: wysecloud-init.service
-      enabled: true
-    - name: wysecloud-backup.timer
-      enabled: true
-    - name: wysecloud-gitops-sync.timer
-      enabled: true
-    - name: wysecloud-ddns.socket
-      enabled: true
-    - name: wysecloud-ddns-check.timer
-      enabled: true
-    - name: podman-auto-update.timer
-      enabled: true
+# No systemd section: etc/systemd/system-preset/50-wysecloud.preset enables the
+# units, applied by systemd on the first boot.

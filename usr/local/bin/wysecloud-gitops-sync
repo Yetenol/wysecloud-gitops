@@ -14,7 +14,13 @@
 #   applied and loaded with `nft -f` when changed. Not `systemctl reload
 #   nftables`: that flushes the whole ruleset, including Podman's tables.
 # - A changed /etc/zincati/ file restarts zincati.
-# - A deleted unit in /etc/systemd/system is stopped and disabled.
+# - Units in /etc/systemd/system: a changed unit or preset file runs
+#   `systemctl preset` for the repo's units (those with an [Install] section)
+#   and those named in the preset file, then starts the enabled timers and
+#   sockets among them and stops the disabled ones. A changed timer or socket is
+#   restarted. Services and mounts are not restarted: the oneshots pick up the
+#   change on their next run, a mount on the next boot. A deleted unit is
+#   stopped and disabled.
 # - Scripts in /usr/local/bin need nothing: the next run uses the new file.
 #   This script can update itself: `install` writes a new file, the running
 #   bash keeps reading the old one.
@@ -27,6 +33,7 @@ DIR=${DIR:-/var/lib/wysecloud-gitops}   # bare clone
 ROOT=${ROOT:-}                          # target prefix, only for testing
 QUADLETS=/etc/containers/systemd
 UNITS=/etc/systemd/system
+PRESET=/etc/systemd/system-preset/50-wysecloud.preset
 TREES=(etc usr/local)
 
 unit() {  # quadlet file -> generated service name
@@ -82,9 +89,14 @@ if [ ${#changed[@]} -gt 0 ]; then
   conf=$ROOT/etc/tmpfiles.d/wysecloud-gitops.conf
   if [ -e "$conf" ]; then systemd-tmpfiles --create "$conf"; fi
 
-  quadlets=()
+  quadlets=() units=() preset=
   for p in "${changed[@]}"; do
-    if [[ $p == /etc/hostname ]]; then
+    if [[ $p == "$PRESET" ]]; then
+      preset=1
+    elif [[ $p == $UNITS/* ]]; then
+      preset=1
+      if [ -e "$ROOT$p" ]; then units+=("${p##*/}"); fi
+    elif [[ $p == /etc/hostname ]]; then
       if [ -e "$ROOT$p" ]; then echo "setting hostname"; hostnamectl hostname "$(cat "$ROOT$p")"; fi
     elif [[ $p == /etc/sysconfig/nftables.conf ]]; then
       if [ -e "$ROOT$p" ]; then echo "loading $p"; nft -f "$ROOT$p"; fi
@@ -106,6 +118,35 @@ if [ ${#changed[@]} -gt 0 ]; then
   done
   if [ ${#start[@]} -gt 0 ]; then echo "starting ${start[*]}"; systemctl start "${start[@]}"; fi
   if [ ${#restart[@]} -gt 0 ]; then echo "restarting ${restart[*]}"; systemctl restart "${restart[@]}"; fi
+
+  if [ -n "$preset" ]; then
+    # Only the repo's units, never all of /etc/systemd/system: it also holds
+    # the image's symlinks (dbus.service, ...), and Fedora's 90-default.preset
+    # disables every unit not listed.
+    managed=()
+    for u in "$tmp$UNITS"/*; do
+      if [ -f "$u" ] && [ ! -L "$u" ] && grep -q '^\[Install\]' "$u"; then managed+=("${u##*/}"); fi
+    done
+    if [ -e "$ROOT$PRESET" ]; then
+      mapfile -t -O ${#managed[@]} managed < <(sed -n 's/^\(enable\|disable\)[[:space:]]\+\([^*?[:space:]]\+\).*/\2/p' "$ROOT$PRESET")
+    fi
+    # Skip names without a unit file (e.g. a deleted unit left as `disable`):
+    # systemctl preset fails on them.
+    mapfile -t managed < <(systemctl list-unit-files --no-legend --full -- "${managed[@]}" | awk '{print $1}' | sort -u)
+    echo "applying presets to ${managed[*]}"
+    systemctl preset "${managed[@]}"
+
+    for u in "${managed[@]}"; do
+      case $u in *.timer|*.socket) ;; *) continue ;; esac
+      if ! systemctl is-enabled -q "$u"; then
+        if systemctl is-active -q "$u"; then echo "stopping $u"; systemctl stop "$u"; fi
+      elif [[ " ${units[*]} " == *" $u "* ]]; then
+        echo "restarting $u"; systemctl restart "$u"
+      elif ! systemctl is-active -q "$u"; then
+        echo "starting $u"; systemctl start "$u"
+      fi
+    done
+  fi
 fi
 
 echo "$new" > "$DIR/deployed"
