@@ -1,9 +1,9 @@
-# Miniflux on https://miniflux.yetenol.de. Traefik reaches the container by
+# Miniflux on https://feeds.yetenol.de. Traefik reaches the container by
 # its name over proxy.network (miniflux.container).
 http:
   routers:
     miniflux:
-      rule: Host(`miniflux.yetenol.de`)
+      rule: Host(`feeds.yetenol.de`)
       entryPoints: [websecure]
       service: miniflux
   services:
