@@ -1,0 +1,16 @@
+# Units to enable. The only list: systemd applies it on the first boot of a
+# fresh install (like Ignition's own 20-ignition.preset), and
+# wysecloud-gitops-sync runs `systemctl preset` with it when it changes.
+# The first matching line in any preset file wins; ours comes before Fedora's
+# 90-default.preset (`disable *`). A unit file in etc/systemd/system with an
+# [Install] section that is not listed here is disabled by the sync.
+enable var-mnt-data.mount
+enable wysecloud-ssh-host-keys.service
+enable wysecloud-init.service
+enable wysecloud-backup.timer
+enable wysecloud-gitops-sync.timer
+enable wysecloud-ddns.socket
+enable wysecloud-ddns-check.timer
+# Units from the image
+enable nftables.service
+enable podman-auto-update.timer

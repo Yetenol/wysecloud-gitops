@@ -1,6 +1,6 @@
 #!/bin/bash
 # One-time migration of the running host (installed before the data-disk
-# layout) to the layout described in bootstrap/files/usr/local/bin/wysecloud-init.
+# layout) to the layout described in usr/local/bin/wysecloud-init.
 # Run from a checkout of the new commit, BEFORE pushing it:
 #
 #   sudo bootstrap/migrate-to-data-disk.sh
@@ -63,16 +63,16 @@ udevadm trigger --settle "$(findmnt -no SOURCE "$DATA")"
 [ "$(readlink -f /dev/disk/by-label/wysecloud-data)" = "$(findmnt -no SOURCE "$DATA")" ] \
   || { echo "/dev/disk/by-label/wysecloud-data does not point to the data disk" >&2; exit 1; }
 
-echo "== installing bootstrap/files and etc/ from this checkout"
+echo "== installing bootstrap/files, etc/ and usr/local/ from this checkout"
 systemctl disable --now wysecloud-restore-files.service wysecloud-restore-db.service 2>/dev/null || true
 rm -f /usr/local/bin/wysecloud-restore \
   /etc/systemd/system/wysecloud-restore-files.service /etc/systemd/system/wysecloud-restore-db.service
 # Paths without a leading "./": SELinux labels "/./etc/..." as default_t
-(cd bootstrap/files && find etc usr -type f | while read -r f; do
+(cd bootstrap/files && find etc -type f | while read -r f; do install -D -m 0600 "$f" "/$f"; done)
+find etc usr/local -type f | while read -r f; do
   if [ -x "$f" ]; then mode=0755; else mode=0644; fi
   install -D -m "$mode" "$f" "/$f"
-done)
-(cd etc && find . -type f -printf '%P\n' | while read -r f; do install -D -m 0644 "$f" "/etc/$f"; done)
+done
 systemctl daemon-reload
 systemd-tmpfiles --create /etc/tmpfiles.d/wysecloud-gitops.conf
 systemctl enable wysecloud-init.service wysecloud-backup.timer

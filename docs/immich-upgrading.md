@@ -24,13 +24,13 @@ Why:
    - the major tag for `immich-server` and `immich-machine-learning` (`v3` → `v4`),
    - the Postgres and Valkey images including their digests,
    - new or changed environment variables, volumes and health checks.
-3. Snapshot the Immich data on the server. It is crash-consistent with Postgres running; the nightly backup ([`wysecloud-backup`](../bootstrap/files/usr/local/bin/wysecloud-backup)) ignores and never prunes this name:
+3. Snapshot the Immich data on the server. It is crash-consistent with Postgres running; the nightly backup ([`wysecloud-backup`](../usr/local/bin/wysecloud-backup)) ignores and never prunes this name:
 
    ```sh
    sudo btrfs subvolume snapshot -r /var/mnt/data/@immich /var/mnt/data/@snapshots/@immich.pre-v4
    ```
 
-4. Merge the PR. Within 5 minutes [`wysecloud-gitops-sync`](../bootstrap/files/usr/local/bin/wysecloud-gitops-sync) restarts the changed quadlets.
+4. Merge the PR. Within 5 minutes [`wysecloud-gitops-sync`](../usr/local/bin/wysecloud-gitops-sync) restarts the changed quadlets.
 5. Check that everything is healthy and on the new version:
 
    ```sh
