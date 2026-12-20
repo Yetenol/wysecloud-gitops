@@ -1,5 +1,8 @@
 # wysecloud-gitops
 
+[![OpenCloud](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ffiles.yetenol.de%2Fstatus.php&query=%24.productversion&prefix=v&label=OpenCloud)](https://files.yetenol.de)
+[![Immich](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fphotos.yetenol.de%2Fapi%2Fserver%2Fversion-history&query=%24%5B0%5D.version&prefix=v&label=Immich)](https://photos.yetenol.de)
+
 Home server `wysecloud` as code: Fedora CoreOS running Podman quadlets. `etc/` is synced to the server's `/etc` within 5 minutes of a merge to `main`; `bootstrap/` builds the install config. Data and secrets live on the USB data disk, so the SSD can be reinstalled without a restore. The repo is public: never commit secrets.
 
 ## Configure the server
