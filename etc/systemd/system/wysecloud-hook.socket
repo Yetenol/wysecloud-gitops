@@ -1,0 +1,12 @@
+[Unit]
+Description=GitHub webhook endpoint (queues the gitops sync on a merge)
+
+[Socket]
+# Reached only through Traefik (hooks.yetenol.de): the firewall accepts this
+# port only from Podman's bridges (nftables.conf)
+ListenStream=8246
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

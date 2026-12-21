@@ -1,0 +1,14 @@
+# Webhooks on https://hooks.yetenol.de, handled on the host, not in a
+# container: wysecloud-hook.socket listens on 8246, which the firewall opens
+# only to Podman's bridges. Only /github is forwarded.
+http:
+  routers:
+    hooks:
+      rule: Host(`hooks.yetenol.de`) && Path(`/github`)
+      entryPoints: [websecure]
+      service: hooks
+  services:
+    hooks:
+      loadBalancer:
+        servers:
+          - url: http://host.containers.internal:8246
