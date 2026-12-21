@@ -1,0 +1,8 @@
+{
+  "HardwareAccelerationType": "qsv",
+  "QsvDevice": "/dev/dri/renderD128",
+  "EnableHardwareEncoding": true,
+  "HardwareDecodingCodecs": ["h264", "hevc", "mpeg2video", "vc1", "vp8"],
+  "EnableDecodingColorDepth10Hevc": false,
+  "EnableDecodingColorDepth10Vp9": false
+}

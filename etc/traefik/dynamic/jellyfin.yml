@@ -1,0 +1,13 @@
+# Jellyfin on https://videos.yetenol.de. Traefik reaches the container by its
+# name over proxy.network (jellyfin.container).
+http:
+  routers:
+    jellyfin:
+      rule: Host(`videos.yetenol.de`)
+      entryPoints: [websecure]
+      service: jellyfin
+  services:
+    jellyfin:
+      loadBalancer:
+        servers:
+          - url: http://jellyfin:8096

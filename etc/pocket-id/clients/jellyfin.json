@@ -1,0 +1,14 @@
+{
+  "id": "jellyfin",
+  "name": "Jellyfin",
+  "logoUrl": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/jellyfin.svg",
+  "isPublic": false,
+  "pkceEnabled": false,
+  "launchURL": "https://videos.yetenol.de",
+  "callbackURLs": ["https://videos.yetenol.de/sso/OID/redirect/PocketID"],
+  "allowedGroups": ["admins", "users"],
+  "secret": {
+    "file": "/var/mnt/data/@pocket-id/secrets/clients/jellyfin.env",
+    "variable": "OIDC_CLIENT_SECRET"
+  }
+}

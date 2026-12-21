@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply the Jellyfin settings from /etc/jellyfin
+# Started by every start of Jellyfin (Wants= in jellyfin.container) and by
+# wysecloud-jellyfin-apply.path
+Requires=jellyfin.service
+After=jellyfin.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/wysecloud-jellyfin-apply
