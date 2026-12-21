@@ -15,6 +15,10 @@
 #   @miniflux/                  snapshotted and backed up
 #     secrets/                  db.env (DB password and URL), admin.env (first user)
 #     postgres/                 Miniflux database (nodatacow)
+#   @pocket-id/                 identity provider, snapshotted and backed up
+#     secrets/pocket-id.env     ENCRYPTION_KEY, encrypts the signing keys in data/
+#     data/                     SQLite database: users, passkeys, OIDC clients
+#     cache/                    regenerable
 #   @traefik/                   reverse proxy
 #     secrets/dns.env           Porkbun API keys (Let's Encrypt, wysecloud-ddns) and
 #                               DDNS_KEY for the FRITZ!Box, created by hand
@@ -32,6 +36,8 @@ OC=$DATA/@opencloud
 IM=$DATA/@immich
 CACHE=$DATA/@immich-cache
 MF=$DATA/@miniflux
+PID=$DATA/@pocket-id
+PID_UID=65532          # user in the Pocket ID image
 OC_UID=1000            # user in the OpenCloud image
 
 die() { echo "$*" >&2; exit 1; }
@@ -112,6 +118,17 @@ if [ ! -e "$MF/secrets/admin.env" ]; then
   # password in the web UI later does not update this file.
   (umask 077; printf 'ADMIN_USERNAME=admin\nADMIN_PASSWORD=%s\n' "$(openssl rand -base64 18)" > "$MF/secrets/admin.env")
   echo "generated $MF/secrets/admin.env (first Miniflux user)"
+fi
+
+# --- Pocket ID --------------------------------------------------------------
+subvol "$PID"
+install -d -m 0700 "$PID/secrets"
+install -d -m 0700 -o "$PID_UID" -g "$PID_UID" "$PID/data" "$PID/cache"
+if [ ! -e "$PID/secrets/pocket-id.env" ]; then
+  empty "$PID/data" \
+    || die "$PID/secrets/pocket-id.env is missing but $PID/data has a database. Restore pocket-id.env; a new key could not decrypt it."
+  (umask 077; printf 'ENCRYPTION_KEY=%s\n' "$(openssl rand -base64 32)" > "$PID/secrets/pocket-id.env")
+  echo "generated $PID/secrets/pocket-id.env"
 fi
 
 # --- Traefik ----------------------------------------------------------------

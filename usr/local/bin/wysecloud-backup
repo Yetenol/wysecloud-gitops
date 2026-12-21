@@ -12,7 +12,7 @@ set -euo pipefail
 
 DATA=/var/mnt/data
 SNAP=$DATA/@snapshots
-SUBVOLS=(@opencloud @immich @miniflux @traefik @ssh)
+SUBVOLS=(@opencloud @immich @miniflux @pocket-id @traefik @ssh)
 KEEP_DAILY=${KEEP_DAILY:-14}
 KEEP_MONTHLY=${KEEP_MONTHLY:-6}
 TODAY=$(date +%F)

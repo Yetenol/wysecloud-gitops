@@ -1,0 +1,13 @@
+# Pocket ID on https://auth.yetenol.de. Traefik reaches the container by its
+# name over proxy.network (pocket-id.container).
+http:
+  routers:
+    pocket-id:
+      rule: Host(`auth.yetenol.de`)
+      entryPoints: [websecure]
+      service: pocket-id
+  services:
+    pocket-id:
+      loadBalancer:
+        servers:
+          - url: http://pocket-id:1411
