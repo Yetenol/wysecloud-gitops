@@ -29,6 +29,8 @@ Environment=OAUTH2_REDIRECT_URL=https://feeds.yetenol.de/oauth2/oidc/callback
 # A Pocket ID user without a linked account gets a new one. Pocket ID decides
 # who may sign in at all (the client's allowed groups).
 Environment=OAUTH2_USER_CREATION=1
+# No username/password form, no password in the REST API (API keys only)
+Environment=DISABLE_LOCAL_AUTH=1
 Environment=RUN_MIGRATIONS=1
 Environment=BASE_URL=https://feeds.yetenol.de
 Environment=LISTEN_ADDR=0.0.0.0:8080
