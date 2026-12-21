@@ -1,0 +1,4 @@
+# Kyoo's own network: its database and services, and kyoo_proxy, which routes
+# between them. Only kyoo_proxy also joins proxy.network (docs/kyoo.md).
+[Network]
+NetworkName=kyoo

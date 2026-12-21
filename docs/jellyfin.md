@@ -11,7 +11,7 @@
 - **WebDAV from Infuse, VLC or Kodi**: nothing to run on the server, but no transcoding and no shared watch state, and each device needs an OpenCloud app password.
 - **Plex**: the widest app support, but sign-in only through a plex.tv account (no Pocket ID), closed source, and hardware transcoding and remote streaming need a paid plan.
 - **Emby**: closed source, hardware transcoding needs Emby Premiere.
-- **Kyoo**: open source with OpenID Connect built in, but young and with few apps. Worth another look later.
+- **Kyoo**: open source with OpenID Connect built in, but young and with few apps. Now on trial next to Jellyfin, since the SSO plugin is archived: [kyoo.md](kyoo.md).
 
 ## Address
 

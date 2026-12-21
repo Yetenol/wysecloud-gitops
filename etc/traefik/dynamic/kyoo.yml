@@ -1,0 +1,14 @@
+# Kyoo on https://kyoo.yetenol.de, next to Jellyfin while it is tried out
+# (docs/kyoo.md). Everything goes to kyoo_proxy, Kyoo's own router between
+# its services (kyoo-proxy.container), over proxy.network.
+http:
+  routers:
+    kyoo:
+      rule: Host(`kyoo.yetenol.de`)
+      entryPoints: [websecure]
+      service: kyoo
+  services:
+    kyoo:
+      loadBalancer:
+        servers:
+          - url: http://kyoo_proxy:8901
