@@ -130,6 +130,11 @@ if [ ! -e "$PID/secrets/pocket-id.env" ]; then
   (umask 077; printf 'ENCRYPTION_KEY=%s\n' "$(openssl rand -base64 32)" > "$PID/secrets/pocket-id.env")
   echo "generated $PID/secrets/pocket-id.env"
 fi
+if ! grep -q '^STATIC_API_KEY=' "$PID/secrets/pocket-id.env"; then
+  # Admin key of wysecloud-pocket-id-apply; can be replaced at any time
+  printf 'STATIC_API_KEY=%s\n' "$(openssl rand -hex 32)" >> "$PID/secrets/pocket-id.env"
+  echo "added STATIC_API_KEY to $PID/secrets/pocket-id.env"
+fi
 
 # --- Traefik ----------------------------------------------------------------
 subvol "$DATA/@traefik"

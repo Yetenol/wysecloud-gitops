@@ -1,0 +1,147 @@
+#!/bin/bash
+# Apply the user groups and OIDC clients declared in /etc/pocket-id
+# (etc/pocket-id/ in the repo) to Pocket ID through its admin API. Run by
+# wysecloud-pocket-id-apply.service whenever Pocket ID starts and whenever a
+# file there changes (wysecloud-pocket-id-apply.path). Format: see
+# docs/identity-provider.md.
+#
+# - Declared groups and clients are created or updated to match their file;
+#   a client is replaced as a whole, so a field left out gets its default.
+# - Groups and clients that are not declared are only reported, not deleted.
+# - Group members are not managed: add people to groups in the web UI.
+# - A confidential client's secret lives in the env file its "secret" names.
+#   If that file holds no secret Pocket ID knows, a new one is set, written
+#   there, the client's other secrets are deleted and the unit is restarted
+#   (also when it failed for want of the file; a stopped unit stays stopped).
+#
+# Authenticates with STATIC_API_KEY from Pocket ID's env file and talks to the
+# container directly; Traefik rejects requests with an API key from outside.
+set -euo pipefail
+
+CONF=${CONF:-/etc/pocket-id}
+ENV_FILE=${ENV_FILE:-/var/mnt/data/@pocket-id/secrets/pocket-id.env}
+URL=${POCKET_ID_URL:-}   # default: the container's address on proxy.network
+
+log() { echo "$*" >&2; }
+die() { log "$*"; exit 1; }
+
+key=$(sed -n 's/^STATIC_API_KEY=//p' "$ENV_FILE")
+[ -n "$key" ] || die "no STATIC_API_KEY in $ENV_FILE"
+if [ -z "$URL" ]; then
+  ip=$(podman inspect pocket-id --format '{{(index .NetworkSettings.Networks "proxy").IPAddress}}') \
+    || die "pocket-id is not running"
+  URL=http://$ip:1411
+fi
+
+# request <method> <path> [JSON body]: sets CODE and BODY. The key and the
+# body go through files, not the command line, so ps does not show them.
+headers=$(mktemp)
+trap 'rm -f "$headers"' EXIT
+printf 'X-API-Key: %s\n' "$key" > "$headers"   # mktemp: mode 0600
+request() {
+  local out args=(-sS -g --max-time 20 -X "$1" -w '\n%{http_code}' -H "@$headers")
+  if [ $# -ge 3 ]; then
+    args+=(-H 'Content-Type: application/json' --data-binary @-)
+  fi
+  out=$(printf '%s' "${3:-}" | curl "${args[@]}" "$URL$2") || die "$1 $2: request failed"
+  CODE=${out##*$'\n'} BODY=${out%$'\n'*}
+}
+api() {  # like request, but any status other than 2xx is fatal; prints the body
+  request "$@"
+  [[ $CODE == 2* ]] || die "$1 $2: HTTP $CODE: $BODY"
+  printf '%s\n' "$BODY"
+}
+
+for _ in $(seq 60); do
+  if curl -sf -o /dev/null --max-time 2 "$URL/healthz"; then break; fi
+  sleep 1
+done
+curl -sf -o /dev/null --max-time 2 "$URL/healthz" || die "Pocket ID at $URL is not healthy"
+
+shopt -s nullglob
+declare -A group_id=()
+
+# --- groups -----------------------------------------------------------------
+for f in "$CONF"/groups/*.json; do
+  g=$(jq -c . "$f") || die "$f: invalid JSON"
+  name=$(jq -r '.name // empty' <<<"$g"); [ -n "$name" ] || die "$f: no name"
+  body=$(jq -c '{name, friendlyName: (.friendlyName // .name), notes: (.notes // "")}' <<<"$g")
+  id=$(api GET "/api/admin/user-groups?search=$name&pagination[limit]=100" \
+         | jq -r --arg n "$name" 'first(.data[] | select(.name == $n) | .id) // empty')
+  if [ -z "$id" ]; then
+    id=$(api POST /api/admin/user-groups "$body" | jq -r .id)
+    log "group $name: created"
+  else
+    api PUT "/api/admin/user-groups/$id" "$body" >/dev/null
+  fi
+  api PUT "/api/admin/custom-claims/user-group/$id" \
+    "$(jq -c '.claims // {} | to_entries | map({key, value: (.value | tostring)})' <<<"$g")" >/dev/null
+  group_id[$name]=$id
+done
+
+# --- clients ----------------------------------------------------------------
+declared=()
+for f in "$CONF"/clients/*.json; do
+  c=$(jq -c . "$f") || die "$f: invalid JSON"
+  id=$(jq -r '.id // empty' <<<"$c"); [ -n "$id" ] || die "$f: no id"
+  declared+=("$id")
+
+  groups=()
+  mapfile -t names < <(jq -r '.allowedGroups // [] | .[]' <<<"$c")
+  for n in "${names[@]}"; do
+    [ -n "${group_id[$n]:-}" ] || die "$f: group $n is not declared in $CONF/groups"
+    groups+=("${group_id[$n]}")
+  done
+  body=$(jq -c --argjson r "$([ ${#groups[@]} -gt 0 ] && echo true || echo false)" \
+           'del(.id, .allowedGroups, .secret) + {isGroupRestricted: $r}' <<<"$c")
+
+  request GET "/api/admin/clients/$id"
+  case $CODE in
+    200) api PUT "/api/admin/clients/$id" "$body" >/dev/null ;;
+    404) api POST /api/admin/clients "$(jq -c --arg id "$id" '. + {id: $id}' <<<"$body")" >/dev/null
+         log "client $id: created" ;;
+    *) die "GET /api/admin/clients/$id: HTTP $CODE: $BODY" ;;
+  esac
+  api PUT "/api/admin/clients/$id/allowed-user-groups" \
+    "$(printf '%s\n' "${groups[@]}" | jq -Rsc '{userGroupIds: split("\n") | map(select(. != ""))}')" >/dev/null
+
+  # Secret of a confidential client
+  sfile=$(jq -r '.secret.file // empty' <<<"$c")
+  [ -n "$sfile" ] || continue
+  var=$(jq -r '.secret.variable' <<<"$c")
+  unit=$(jq -r '.secret.restart // empty' <<<"$c")
+  have=$({ sed -n "s/^$var=//p" "$sfile" 2>/dev/null || true; } | tail -n1)
+  secrets=$(api GET "/api/admin/clients/$id/secrets")
+  if [ -n "$have" ] && jq -e --arg s "$have" \
+       'any(.[]; .prefix as $p | .isActive and ($p | length > 0) and ($s | startswith($p)))' <<<"$secrets" >/dev/null; then
+    continue
+  fi
+  new=$(openssl rand -hex 32)
+  new_id=$(api POST "/api/admin/clients/$id/secrets" "$(jq -nc --arg s "$new" '{secret: $s}')" | jq -r .id)
+  dir=$(dirname "$sfile")
+  install -d -m 0700 "$dir"
+  tmp=$(mktemp "$sfile.XXXXXX")
+  { grep -v "^$var=" "$sfile" 2>/dev/null || true; printf '%s=%s\n' "$var" "$new"; } > "$tmp"
+  chmod 0600 "$tmp"; mv "$tmp" "$sfile"
+  for s in $(jq -r --arg n "$new_id" '.[] | select(.id != $n) | .id' <<<"$secrets"); do
+    api DELETE "/api/admin/clients/$id/secrets/$s" >/dev/null
+  done
+  log "client $id: new secret in $sfile"
+  if [ -n "$unit" ] && command -v systemctl >/dev/null; then
+    # Also a unit that failed for want of this file; leave a stopped one alone
+    case $(systemctl is-active "$unit" || true) in
+      active|activating|failed)
+        systemctl reset-failed "$unit" || true
+        systemctl restart "$unit" && log "restarted $unit" ;;
+    esac
+  fi
+done
+
+# --- report what is not declared --------------------------------------------
+api GET "/api/admin/user-groups?pagination[limit]=100" | jq -r '.data[].name' | while read -r n; do
+  [ -f "$CONF/groups/$n.json" ] || log "group $n: not declared in $CONF/groups, left alone"
+done
+api GET "/api/admin/clients?pagination[limit]=100" | jq -r '.data[] | "\(.id) \(.name)"' | while read -r i n; do
+  [[ " ${declared[*]} " == *" $i "* ]] || log "client $i ($n): not declared in $CONF/clients, left alone"
+done
+log "applied ${#group_id[@]} groups and ${#declared[@]} clients"

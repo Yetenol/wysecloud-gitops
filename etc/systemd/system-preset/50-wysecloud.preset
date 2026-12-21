@@ -11,6 +11,8 @@ enable wysecloud-backup.timer
 enable wysecloud-gitops-sync.timer
 enable wysecloud-ddns.socket
 enable wysecloud-ddns-check.timer
+enable wysecloud-pocket-id-apply.service
+enable wysecloud-pocket-id-apply.path
 # Units from the image
 enable nftables.service
 enable podman-auto-update.timer

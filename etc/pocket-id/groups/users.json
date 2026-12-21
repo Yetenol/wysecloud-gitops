@@ -1,0 +1,8 @@
+{
+  "name": "users",
+  "friendlyName": "Users",
+  "claims": {
+    "opencloud_role": "opencloudUser",
+    "immich_role": "user"
+  }
+}
