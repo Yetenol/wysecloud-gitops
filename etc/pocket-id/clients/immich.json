@@ -1,6 +1,7 @@
 {
   "id": "immich",
   "name": "Immich",
+  "logoUrl": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/immich.svg",
   "isPublic": true,
   "pkceEnabled": true,
   "launchURL": "https://photos.yetenol.de",

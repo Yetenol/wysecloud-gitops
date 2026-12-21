@@ -1,6 +1,7 @@
 {
   "id": "OpenCloudIOS",
   "name": "OpenCloud iOS",
+  "logoUrl": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/opencloud.svg",
   "isPublic": true,
   "pkceEnabled": true,
   "callbackURLs": ["oc://ios.opencloud.eu"],

@@ -30,7 +30,7 @@
   ```json
   { "name": "admins", "friendlyName": "Admins", "claims": { "opencloud_role": "opencloudAdmin" } }
   ```
-- `clients/<id>.json`: an OIDC client, as the body of Pocket ID's `PUT /api/admin/clients/{id}` (`name`, `isPublic`, `pkceEnabled`, `callbackURLs`, `logoutCallbackURLs`, `launchURL`, …). The whole client is replaced, so a field left out gets its default. Plus:
+- `clients/<id>.json`: an OIDC client, as the body of Pocket ID's `PUT /api/admin/clients/{id}` (`name`, `isPublic`, `pkceEnabled`, `callbackURLs`, `logoutCallbackURLs`, `launchURL`, `logoUrl`, `darkLogoUrl`, …). The logo URLs are what the logo picker in the web UI sets: [selfh.st icons](https://selfh.st/icons/) on jsDelivr, `svg/<name>.svg` and, for a dark logo that is invisible on a dark background, `svg/<name>-light.svg` as `darkLogoUrl`. Pocket ID downloads them on every run of the script. The whole client is replaced, so a field left out gets its default. Plus:
   - `id`: the client ID.
   - `allowedGroups`: names of the groups that may sign in. Empty or missing: everyone.
   - `secret`, for confidential clients: `{ "file": "<env file>", "variable": "<NAME>", "restart": "<unit>" }`. If the file holds no secret Pocket ID knows (it compares the first 4 characters), the script sets a new one, writes `NAME=<secret>` into the file, deletes the client's other secrets and restarts the unit. A new client therefore needs no copying by hand, and emptying the variable rotates the secret.
