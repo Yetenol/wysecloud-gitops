@@ -15,6 +15,7 @@
 #   defaults.
 # - libraries/<name>.json: a library with its type, paths and options. A
 #   missing one is created, missing paths are added, options are merged.
+#   New libraries and paths are scanned once, in the background, at the end.
 #   Paths that do not exist in the container are skipped (e.g. a folder not
 #   created yet). Libraries, paths and plugins that are not declared are
 #   only reported, not removed. A library's type cannot change.
@@ -155,7 +156,7 @@ for f in "$CONF"/config/*.json; do
 done
 
 # --- libraries ----------------------------------------------------------------
-declared=()
+declared=() scan=
 for f in "$CONF"/libraries/*.json; do
   l=$(jq -c . "$f") || die "$f: invalid JSON"
   name=$(jq -r .Name <<<"$l"); type=$(jq -r .CollectionType <<<"$l")
@@ -174,10 +175,10 @@ for f in "$CONF"/libraries/*.json; do
 
   have=$(api GET /Library/VirtualFolders | jq -c --arg n "$name" 'first(.[] | select(.Name == $n)) // empty')
   if [ -z "$have" ]; then
-    q="name=$(uri "$name")&collectionType=$(uri "$type")&refreshLibrary=true&paths="
+    q="name=$(uri "$name")&collectionType=$(uri "$type")&refreshLibrary=false&paths="
     q+=$(printf '%s\n' "${paths[@]}" | jq -Rr '@uri' | paste -sd, -)
     api POST "/Library/VirtualFolders?$q" "$(jq -nc --argjson o "$opts" '{LibraryOptions: $o}')" >/dev/null
-    log "library $name: created"
+    log "library $name: created"; scan=1
     continue
   fi
   [ "$(jq -r '.CollectionType // empty' <<<"$have")" = "$type" ] \
@@ -192,9 +193,9 @@ for f in "$CONF"/libraries/*.json; do
   fi
   for path in "${paths[@]}"; do
     jq -e --arg p "$path" '.Locations | index($p)' <<<"$have" >/dev/null && continue
-    api POST "/Library/VirtualFolders/Paths?refreshLibrary=true" \
+    api POST "/Library/VirtualFolders/Paths?refreshLibrary=false" \
       "$(jq -nc --arg n "$name" --arg p "$path" '{Name: $n, PathInfo: {Path: $p}}')" >/dev/null
-    log "library $name: added $path"
+    log "library $name: added $path"; scan=1
   done
   jq -r --argjson w "$(printf '%s\n' "${want_paths[@]}" | jq -Rsc 'split("\n") | map(select(. != ""))')" \
     '.Locations[] | select(. as $p | $w | index($p) | not)' <<<"$have" | while read -r path; do
@@ -204,6 +205,13 @@ done
 api GET /Library/VirtualFolders | jq -r '.[].Name' | while read -r n; do
   [[ " ${declared[*]} " == *" $n "* ]] || log "library $n: not declared in $CONF/libraries, left alone"
 done
+# One scan for all new libraries and paths. A scan per library does not work:
+# Jellyfin drops a scan requested while another one runs, so only the first
+# new library would fill.
+if [ -n "$scan" ]; then
+  api POST /Library/Refresh >/dev/null
+  log "library scan started"
+fi
 
 # --- SSO providers ------------------------------------------------------------
 for f in "$CONF"/sso/*.json; do
