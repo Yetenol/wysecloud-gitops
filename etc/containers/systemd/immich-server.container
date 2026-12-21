@@ -20,10 +20,6 @@ Environment=REDIS_HOSTNAME=immich_redis
 Environment=IMMICH_MACHINE_LEARNING_URL=http://immich_machine_learning:3003
 # Server settings are defined in this file (read-only in the web UI)
 Environment=IMMICH_CONFIG_FILE=/config/immich-config.json
-# IMMICH_CONFIG_OAUTH_CLIENT_SECRET of the immich client in Pocket ID, written
-# by wysecloud-pocket-id-apply (pocket-id/clients/immich.json). wysecloud-init
-# creates it empty on a new disk, which Immich ignores.
-EnvironmentFile=/var/mnt/data/@immich/secrets/oauth.env
 # Immich's own data: uploads, profile images, its nightly DB dumps (backed up)
 Volume=/var/mnt/data/@immich/data:/data:Z
 # Thumbnails and encoded videos: regenerable, in a subvolume that is not backed up.
