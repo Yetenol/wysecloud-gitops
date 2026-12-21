@@ -1,0 +1,8 @@
+{
+  "id": "OpenCloudAndroid",
+  "name": "OpenCloud Android",
+  "isPublic": true,
+  "pkceEnabled": true,
+  "callbackURLs": ["oc://android.opencloud.eu"],
+  "allowedGroups": ["admins", "users"]
+}

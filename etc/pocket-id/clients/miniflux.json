@@ -1,0 +1,14 @@
+{
+  "id": "miniflux",
+  "name": "Miniflux",
+  "isPublic": false,
+  "pkceEnabled": true,
+  "launchURL": "https://feeds.yetenol.de",
+  "callbackURLs": ["https://feeds.yetenol.de/oauth2/oidc/callback"],
+  "allowedGroups": ["admins", "users"],
+  "secret": {
+    "file": "/var/mnt/data/@miniflux/secrets/oidc.env",
+    "variable": "OAUTH2_CLIENT_SECRET",
+    "restart": "miniflux.service"
+  }
+}

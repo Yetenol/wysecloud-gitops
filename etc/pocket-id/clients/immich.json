@@ -1,0 +1,13 @@
+{
+  "id": "immich",
+  "name": "Immich",
+  "isPublic": true,
+  "pkceEnabled": true,
+  "launchURL": "https://photos.yetenol.de",
+  "callbackURLs": [
+    "https://photos.yetenol.de/auth/login",
+    "https://photos.yetenol.de/user-settings",
+    "app.immich:///oauth-callback"
+  ],
+  "allowedGroups": ["admins", "users"]
+}

@@ -6,6 +6,18 @@ http:
       rule: Host(`auth.yetenol.de`)
       entryPoints: [websecure]
       service: pocket-id
+    # Requests with an API key are refused: the static admin key of
+    # wysecloud-pocket-id-apply only works on the container's own address.
+    pocket-id-api-key:
+      rule: Host(`auth.yetenol.de`) && HeaderRegexp(`X-API-Key`, `.*`)
+      priority: 1000
+      entryPoints: [websecure]
+      middlewares: [deny-all]
+      service: pocket-id
+  middlewares:
+    deny-all:
+      ipAllowList:
+        sourceRange: ["127.0.0.1/32"]
   services:
     pocket-id:
       loadBalancer:

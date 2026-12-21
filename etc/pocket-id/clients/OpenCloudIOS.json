@@ -1,0 +1,8 @@
+{
+  "id": "OpenCloudIOS",
+  "name": "OpenCloud iOS",
+  "isPublic": true,
+  "pkceEnabled": true,
+  "callbackURLs": ["oc://ios.opencloud.eu"],
+  "allowedGroups": ["admins", "users"]
+}

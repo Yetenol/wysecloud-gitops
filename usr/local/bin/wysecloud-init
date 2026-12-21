@@ -13,7 +13,8 @@
 #   @immich-cache/              not backed up, kept so a reinstall needs no rebuild
 #     thumbs/ encoded-video/
 #   @miniflux/                  snapshotted and backed up
-#     secrets/                  db.env (DB password and URL), admin.env (first user)
+#     secrets/                  db.env (DB password and URL), admin.env (first user),
+#                               oidc.env (Pocket ID client secret)
 #     postgres/                 Miniflux database (nodatacow)
 #   @pocket-id/                 identity provider, snapshotted and backed up
 #     secrets/pocket-id.env     ENCRYPTION_KEY, encrypts the signing keys in data/
@@ -120,6 +121,10 @@ if [ ! -e "$MF/secrets/admin.env" ]; then
   (umask 077; printf 'ADMIN_USERNAME=admin\nADMIN_PASSWORD=%s\n' "$(openssl rand -base64 18)" > "$MF/secrets/admin.env")
   echo "generated $MF/secrets/admin.env (first Miniflux user)"
 fi
+if [ ! -e "$MF/secrets/oidc.env" ]; then
+  (umask 077; printf 'OAUTH2_CLIENT_SECRET=\n' > "$MF/secrets/oidc.env")
+  echo "created empty $MF/secrets/oidc.env, wysecloud-pocket-id-apply fills it"
+fi
 
 # --- Pocket ID --------------------------------------------------------------
 subvol "$PID"
@@ -130,6 +135,11 @@ if [ ! -e "$PID/secrets/pocket-id.env" ]; then
     || die "$PID/secrets/pocket-id.env is missing but $PID/data has a database. Restore pocket-id.env; a new key could not decrypt it."
   (umask 077; printf 'ENCRYPTION_KEY=%s\n' "$(openssl rand -base64 32)" > "$PID/secrets/pocket-id.env")
   echo "generated $PID/secrets/pocket-id.env"
+fi
+if ! grep -q '^STATIC_API_KEY=' "$PID/secrets/pocket-id.env"; then
+  # Admin key of wysecloud-pocket-id-apply; can be replaced at any time
+  printf 'STATIC_API_KEY=%s\n' "$(openssl rand -hex 32)" >> "$PID/secrets/pocket-id.env"
+  echo "added STATIC_API_KEY to $PID/secrets/pocket-id.env"
 fi
 
 # --- Traefik ----------------------------------------------------------------

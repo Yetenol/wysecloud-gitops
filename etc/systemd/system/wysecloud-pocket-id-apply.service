@@ -1,0 +1,12 @@
+[Unit]
+Description=Apply the Pocket ID groups and clients from /etc/pocket-id
+Requires=pocket-id.service
+After=pocket-id.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/wysecloud-pocket-id-apply
+
+[Install]
+# Every start of Pocket ID applies them, e.g. after a restored database
+WantedBy=pocket-id.service
