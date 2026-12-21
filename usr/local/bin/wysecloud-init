@@ -23,6 +23,7 @@
 #   @traefik/                   reverse proxy
 #     secrets/dns.env           Porkbun API keys (Let's Encrypt, wysecloud-ddns) and
 #                               DDNS_KEY for the FRITZ!Box, created by hand
+#     secrets/gitops-webhook.env  GITOPS_WEBHOOK_SECRET, also set in the GitHub webhook
 #     acme/                     acme.json: Let's Encrypt account and certificates
 #   @ssh/                       SSH host keys (wysecloud-ssh-host-keys, before sshd)
 #
@@ -146,5 +147,10 @@ subvol "$DATA/@traefik"
 install -d -m 0700 "$DATA/@traefik/secrets" "$DATA/@traefik/acme"
 [ -e "$DATA/@traefik/secrets/dns.env" ] \
   || echo "note: $DATA/@traefik/secrets/dns.env missing (Porkbun API keys), traefik and wysecloud-ddns stay off"
+if [ ! -e "$DATA/@traefik/secrets/gitops-webhook.env" ]; then
+  # Only checks GitHub's calls; a new one needs the same value in the webhook settings
+  (umask 077; printf 'GITOPS_WEBHOOK_SECRET=%s\n' "$(openssl rand -hex 32)" > "$DATA/@traefik/secrets/gitops-webhook.env")
+  echo "generated $DATA/@traefik/secrets/gitops-webhook.env, set it as the secret of the GitHub webhook"
+fi
 
 echo "data disk ready"

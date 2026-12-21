@@ -30,7 +30,7 @@ Why:
    sudo btrfs subvolume snapshot -r /var/mnt/data/@immich /var/mnt/data/@snapshots/@immich.pre-v4
    ```
 
-4. Merge the PR. Within 5 minutes [`wysecloud-gitops-sync`](../usr/local/bin/wysecloud-gitops-sync) restarts the changed quadlets.
+4. Merge the PR. Within seconds [`wysecloud-gitops-sync`](../usr/local/bin/wysecloud-gitops-sync) restarts the changed quadlets.
 5. Check that everything is healthy and on the new version:
 
    ```sh

@@ -1,0 +1,17 @@
+# Webhooks into wysecloud on https://hooks.yetenol.de/<name>, one path each.
+# The handlers are socket-activated host services, not containers: Traefik
+# reaches the host as host.containers.internal, and the firewall opens their
+# ports only to Podman networks (nftables.conf). Every handler checks its own
+# secret; this route adds no authentication.
+http:
+  routers:
+    # GitHub push to main -> wysecloud-gitops-sync (wysecloud-gitops-webhook)
+    gitops-webhook:
+      rule: Host(`hooks.yetenol.de`) && Path(`/gitops`)
+      entryPoints: [websecure]
+      service: gitops-webhook
+  services:
+    gitops-webhook:
+      loadBalancer:
+        servers:
+          - url: http://host.containers.internal:8246

@@ -9,6 +9,8 @@ enable wysecloud-ssh-host-keys.service
 enable wysecloud-init.service
 enable wysecloud-backup.timer
 enable wysecloud-gitops-sync.timer
+enable wysecloud-gitops-sync.path
+enable wysecloud-gitops-webhook.socket
 enable wysecloud-ddns.socket
 enable wysecloud-ddns-check.timer
 enable wysecloud-pocket-id-apply.service

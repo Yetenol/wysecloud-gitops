@@ -1,0 +1,12 @@
+[Unit]
+Description=GitHub webhook for wysecloud-gitops (https://hooks.yetenol.de/gitops via Traefik)
+
+[Socket]
+# The firewall accepts this port only from Podman networks, where Traefik
+# runs (nftables.conf). Traefik reaches it as host.containers.internal.
+ListenStream=8246
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

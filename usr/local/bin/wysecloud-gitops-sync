@@ -25,6 +25,9 @@
 #   This script can update itself: `install` writes a new file, the running
 #   bash keeps reading the old one.
 # - A changed /etc/hostname is applied with hostnamectl.
+#
+# Runs at boot and hourly (wysecloud-gitops-sync.timer) and when the GitHub
+# webhook creates $PENDING (wysecloud-gitops-webhook, wysecloud-gitops-sync.path).
 set -euo pipefail
 
 REPO=${REPO:-https://github.com/Yetenol/wysecloud-gitops.git}
@@ -35,6 +38,7 @@ QUADLETS=/etc/containers/systemd
 UNITS=/etc/systemd/system
 PRESET=/etc/systemd/system-preset/50-wysecloud.preset
 TREES=(etc usr/local)
+PENDING=${PENDING:-/run/wysecloud-gitops/pending}
 
 unit() {  # quadlet file -> generated service name
   local f=${1##*/}
@@ -43,6 +47,9 @@ unit() {  # quadlet file -> generated service name
     *) echo "${f%.*}-${f##*.}.service" ;;
   esac
 }
+
+# Before the fetch: a push from now on queues one more run
+rm -f "$PENDING"
 
 [ -d "$DIR" ] || git clone -q --bare "$REPO" "$DIR"
 git -C "$DIR" fetch -q origin "$BRANCH"

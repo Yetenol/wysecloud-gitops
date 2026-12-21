@@ -1,0 +1,13 @@
+[Unit]
+Description=Sync the wysecloud-gitops repo when the GitHub webhook asks for it
+
+[Path]
+# Created by wysecloud-gitops-webhook, removed by wysecloud-gitops-sync when
+# it starts. A push during a sync creates it again, and systemd starts the
+# sync once more when the running one ends.
+PathExists=/run/wysecloud-gitops/pending
+MakeDirectory=yes
+Unit=wysecloud-gitops-sync.service
+
+[Install]
+WantedBy=multi-user.target
