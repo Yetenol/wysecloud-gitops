@@ -9,7 +9,9 @@
 #   a client is replaced as a whole, so a field left out gets its default.
 # - Groups and clients that are not declared are only reported, not deleted.
 # - Group members are not managed: add people to groups in the web UI.
-# - A confidential client's secret lives in the env file its "secret" names.
+# - A confidential client's secret lives in the env file its "secret" names,
+#   by convention @pocket-id/secrets/clients/<id>.env: next to the database
+#   it has to match, and in a directory that exists before this runs.
 #   If that file holds no secret Pocket ID knows, a new one is set, written
 #   there, the client's other secrets are deleted and the unit is restarted
 #   (also when it failed for want of the file; a stopped unit stays stopped).
@@ -116,10 +118,12 @@ for f in "$CONF"/clients/*.json; do
        'any(.[]; .prefix as $p | .isActive and ($p | length > 0) and ($s | startswith($p)))' <<<"$secrets" >/dev/null; then
     continue
   fi
+  # Never create the directory: a missing @<service> would become a plain
+  # directory instead of a subvolume
+  dir=$(dirname "$sfile")
+  [ -d "$dir" ] || { log "client $id: $dir does not exist, secret not set"; continue; }
   new=$(openssl rand -hex 32)
   new_id=$(api POST "/api/admin/clients/$id/secrets" "$(jq -nc --arg s "$new" '{secret: $s}')" | jq -r .id)
-  dir=$(dirname "$sfile")
-  install -d -m 0700 "$dir"
   tmp=$(mktemp "$sfile.XXXXXX")
   { grep -v "^$var=" "$sfile" 2>/dev/null || true; printf '%s=%s\n' "$var" "$new"; } > "$tmp"
   chmod 0600 "$tmp"; mv "$tmp" "$sfile"

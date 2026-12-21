@@ -13,7 +13,7 @@
 # Every request must carry GitHub's HMAC-SHA256 signature of the body
 # (X-Hub-Signature-256), made with the webhook's secret.
 #
-# Environment, from /var/mnt/data/@traefik/secrets/webhook.env (wysecloud-init):
+# Environment, from /var/mnt/data/@traefik/secrets/webhook.env (wysecloud-setup@traefik):
 #   WEBHOOK_SECRET   the secret set in the GitHub webhook
 set -euo pipefail
 

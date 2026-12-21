@@ -23,6 +23,11 @@
 #   or socket is restarted. Services and mounts are not restarted: the
 #   oneshots pick up the change on their next run, a mount on the next boot.
 #   A deleted unit is stopped and disabled.
+# - A changed setup in /usr/local/lib/wysecloud/setup/<service> is run
+#   (wysecloud-setup <service>) before any container is restarted, so a
+#   container that needs a new directory or secret finds it. The setup also
+#   runs whenever wysecloud-setup@<service>.service starts, i.e. at boot and
+#   when a new service's container starts.
 # - Scripts in /usr/local/bin need nothing: the next run uses the new file.
 #   This script can update itself: `install` writes a new file, the running
 #   bash keeps reading the old one.
@@ -38,6 +43,7 @@ UNITS=/etc/systemd/system
 PRESET=/etc/systemd/system-preset/50-wysecloud.preset
 TREES=(etc usr/local)
 PENDING=${PENDING:-/run/wysecloud-gitops/pending}
+SETUP=/usr/local/lib/wysecloud/setup
 
 unit() {  # quadlet file -> generated service name
   local f=${1##*/}
@@ -96,7 +102,7 @@ if [ ${#changed[@]} -gt 0 ]; then
   conf=$ROOT/etc/tmpfiles.d/wysecloud-gitops.conf
   if [ -e "$conf" ]; then systemd-tmpfiles --create "$conf"; fi
 
-  quadlets=() units=() preset=
+  quadlets=() units=() setups=() preset=
   for p in "${changed[@]}"; do
     if [[ $p == "$PRESET" ]]; then
       preset=1
@@ -109,11 +115,19 @@ if [ ${#changed[@]} -gt 0 ]; then
       if [ -e "$ROOT$p" ]; then echo "loading $p"; nft -f "$ROOT$p"; fi
     elif [[ $p == /etc/zincati/* ]]; then
       echo "restarting zincati.service"; systemctl restart zincati.service
+    elif [[ $p == $SETUP/* ]]; then
+      if [ -e "$ROOT$p" ]; then setups+=("${p##*/}"); fi
     elif [[ $p == $QUADLETS/* ]]; then
       if [ -e "$ROOT$p" ]; then quadlets+=("$ROOT$p"); fi
     else
       mapfile -t -O ${#quadlets[@]} quadlets < <(grep -lF -- "$p" "$ROOT$QUADLETS"/*.container 2>/dev/null || true)
     fi
+  done
+
+  for s in "${setups[@]}"; do
+    # Not fatal: the files are installed already, and a failed setup shows
+    # again when the service starts
+    echo "running setup for $s"; /usr/local/bin/wysecloud-setup "$s" || echo "setup for $s failed" >&2
   done
 
   start=() restart=()

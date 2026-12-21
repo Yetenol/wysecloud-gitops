@@ -1,6 +1,9 @@
 [Unit]
 Description=OpenCloud
 RequiresMountsFor=/var/mnt/data
+# Creates @opencloud and its secrets: /usr/local/lib/wysecloud/setup/opencloud
+Requires=wysecloud-setup@opencloud.service
+After=wysecloud-setup@opencloud.service
 Wants=network-online.target
 After=network-online.target
 
@@ -10,7 +13,7 @@ ContainerName=opencloud
 Network=proxy.network
 # Served by Traefik on https://files.yetenol.de, route in traefik/dynamic/opencloud.yml
 # Data and generated config live on the data disk
-# (config/ is created by wysecloud-init on a brand-new disk)
+# (config/ is created by wysecloud-setup on a brand-new disk)
 Volume=/var/mnt/data/@opencloud:/var/lib/opencloud:z
 Environment=OC_CONFIG_DIR=/var/lib/opencloud/config
 # The public URL. OpenCloud's own services call it as well (OpenID Connect),

@@ -110,4 +110,4 @@ The merge moves Immich and OpenCloud behind Traefik. From then on they are only 
    - A large Immich video upload succeeds.
    - The OpenCloud desktop and mobile clients sign in again (the URL changed from `https://wysecloud:9200`).
    - The Immich apps use `https://photos.yetenol.de`.
-7. Clean up: remove the self-signed certificate for OpenCloud from `wysecloud-init` (`@opencloud/tls`).
+7. Clean up: remove the self-signed certificate for OpenCloud from `usr/local/lib/wysecloud/setup/opencloud` (`@opencloud/tls`).

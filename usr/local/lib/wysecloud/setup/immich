@@ -1,0 +1,20 @@
+# shellcheck shell=bash
+# Sourced by wysecloud-setup (helpers and $SV are defined there).
+#   @immich/                snapshotted and backed up
+#     secrets/              db.env (DB password), album-creator.env (API key)
+#     postgres/             Immich database (nodatacow)
+#     data/                 library, upload, profile, backups (Immich's DB dumps)
+#   @immich-cache/          not backed up, kept so a reinstall needs no rebuild
+#     thumbs/ encoded-video/
+subvol "$SV"
+subvol "$DATA/@immich-cache"
+mkdir -p "$SV/data" "$DATA/@immich-cache/thumbs" "$DATA/@immich-cache/encoded-video"
+install -d -m 0700 "$SV/secrets"
+nocow "$SV/postgres"
+
+if missing "$SV/secrets/db.env" "$SV/postgres"; then
+  pw=$(openssl rand -hex 24)
+  write "$SV/secrets/db.env" "DB_PASSWORD=$pw" "POSTGRES_PASSWORD=$pw"
+fi
+[ -e "$SV/secrets/album-creator.env" ] \
+  || echo "note: $SV/secrets/album-creator.env missing (API_KEY=<Immich API key>), immich-folder-albums stays off"

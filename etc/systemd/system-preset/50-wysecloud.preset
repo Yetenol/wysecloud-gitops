@@ -6,7 +6,6 @@
 # [Install] section that is not listed here is disabled by the sync.
 enable var-mnt-data.mount
 enable wysecloud-ssh-host-keys.service
-enable wysecloud-init.service
 enable wysecloud-backup.timer
 enable wysecloud-gitops-sync.timer
 enable wysecloud-gitops-sync.path

@@ -24,6 +24,6 @@ echo "== nft -c"
 
 echo "== shellcheck"
 "$podman" run --rm -v "$PWD":/pwd:ro,z -w /pwd docker.io/koalaman/shellcheck:stable \
-  bootstrap/*.sh usr/local/bin/*
+  bootstrap/*.sh usr/local/bin/* usr/local/lib/wysecloud/setup/*
 
 echo "All checks passed"
