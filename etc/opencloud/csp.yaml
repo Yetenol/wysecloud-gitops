@@ -1,0 +1,10 @@
+# Added to OpenCloud's built-in Content-Security-Policy, list by list
+# (PROXY_CSP_CONFIG_FILE_LOCATION in opencloud.container; the built-in
+# defaults stay and follow OpenCloud updates). The web UI fetches Pocket ID
+# for sign-in (connect-src) and frames it for the silent token renewal
+# (frame-src).
+directives:
+  connect-src:
+    - "https://auth.yetenol.de/"
+  frame-src:
+    - "https://auth.yetenol.de/"
