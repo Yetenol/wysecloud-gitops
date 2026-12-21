@@ -1,6 +1,7 @@
 {
   "id": "OpenCloudWeb",
   "name": "OpenCloud",
+  "logoUrl": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/opencloud.svg",
   "isPublic": true,
   "pkceEnabled": true,
   "launchURL": "https://files.yetenol.de",

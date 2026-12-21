@@ -1,6 +1,7 @@
 {
   "id": "OpenCloudDesktop",
   "name": "OpenCloud Desktop",
+  "logoUrl": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/opencloud.svg",
   "isPublic": true,
   "pkceEnabled": true,
   "callbackURLs": ["http://127.0.0.1", "http://localhost"],

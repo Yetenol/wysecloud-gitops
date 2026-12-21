@@ -1,6 +1,7 @@
 {
   "id": "OpenCloudAndroid",
   "name": "OpenCloud Android",
+  "logoUrl": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/opencloud.svg",
   "isPublic": true,
   "pkceEnabled": true,
   "callbackURLs": ["oc://android.opencloud.eu"],
