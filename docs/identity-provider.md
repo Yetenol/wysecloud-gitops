@@ -63,16 +63,16 @@ The built-in IdP is off (`OC_EXCLUDE_RUN_SERVICES=idp`); users stay in the built
 
 ## Immich
 
-`oauth` in `immich-config.json`. The client secret is in `@immich/secrets/oauth.env` as `IMMICH_CONFIG_OAUTH_CLIENT_SECRET=...`, written by `wysecloud-pocket-id-apply` (an environment variable overrides the config file, and this one stays out of the public repo).
+`oauth` in `immich-config.json`, without a client secret: Immich then signs in as a public client with PKCE. A secret could only go into the config file, which is public; Immich 3.4 has no environment variables for its settings besides `IMMICH_CONFIG_FILE`.
 
 - **Existing account**: link it while password login still works: sign in with the password, then Account settings → OAuth → **Link to OAuth**. Then it does not depend on the emails matching.
 - **New users**: `autoRegister` is off. Create the user in Immich first with the same email as in Pocket ID.
 - **Role**: `immich_role` from the user's group (`admin` or `user`).
-- **Client**: `etc/pocket-id/clients/immich.json`, **confidential**, for `admins` and `users`. `app.immich:///oauth-callback` is the mobile app.
+- **Client**: `etc/pocket-id/clients/immich.json`, **public** with PKCE, for `admins` and `users`. The callback URLs limit where a code can go (`app.immich:///oauth-callback` is the mobile app), and without the PKCE verifier, which only the Immich server holds, a code is useless.
 
 ### Rollout
 
-1. Merge. `wysecloud-pocket-id-apply` creates the client, writes its secret and restarts `immich-server`.
+1. Merge. `wysecloud-pocket-id-apply` creates the client.
 2. Link your account (above). Sign out, sign in with "Login with Pocket ID".
 3. Mobile app: sign out, then sign in with the OAuth button.
 
