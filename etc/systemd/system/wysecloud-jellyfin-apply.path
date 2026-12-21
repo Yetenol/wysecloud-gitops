@@ -2,6 +2,7 @@
 Description=Apply the Jellyfin settings when /etc/jellyfin or its SSO secret changes
 
 [Path]
+PathChanged=/etc/jellyfin/admin-policy.json
 PathChanged=/etc/jellyfin/config
 PathChanged=/etc/jellyfin/libraries
 PathChanged=/etc/jellyfin/plugins
