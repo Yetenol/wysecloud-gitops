@@ -22,7 +22,7 @@ EnvironmentFile=/var/mnt/data/@miniflux/secrets/oidc.env
 Environment=CREATE_ADMIN=1
 # Sign-in through Pocket ID on https://auth.yetenol.de
 Environment=OAUTH2_PROVIDER=oidc
-Environment=OAUTH2_OIDC_PROVIDER_NAME=Pocket ID
+Environment="OAUTH2_OIDC_PROVIDER_NAME=Pocket ID"
 Environment=OAUTH2_OIDC_DISCOVERY_ENDPOINT=https://auth.yetenol.de
 Environment=OAUTH2_CLIENT_ID=miniflux
 Environment=OAUTH2_REDIRECT_URL=https://feeds.yetenol.de/oauth2/oidc/callback

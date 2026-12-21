@@ -59,7 +59,7 @@ The built-in IdP is off (`OC_EXCLUDE_RUN_SERVICES=idp`); users stay in the built
 2. Merge. The sync restarts OpenCloud, and `wysecloud-pocket-id-apply` creates the four clients.
 3. Sign in on `https://files.yetenol.de`: it redirects to Pocket ID. Check that your files are there and that you have the admin settings.
 4. The desktop and mobile apps ask to sign in again; remove and re-add the account if they keep failing.
-5. If the web UI stays blank, look for Content-Security-Policy errors in the browser console.
+5. If the web UI stays blank, look for Content-Security-Policy errors in the browser console. `etc/opencloud/csp.yaml` adds `https://auth.yetenol.de` to OpenCloud's built-in policy.
 
 ## Immich
 

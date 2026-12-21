@@ -23,8 +23,11 @@ Environment=PROXY_TLS=false
 # instead of the built-in IdP. Users stay in the built-in LDAP (idm).
 Environment=OC_EXCLUDE_RUN_SERVICES=idp
 Environment=OC_OIDC_ISSUER=https://auth.yetenol.de
-# Lets the web UI talk to it (Content-Security-Policy)
-Environment=IDP_DOMAIN=auth.yetenol.de
+# Lets the web UI talk to it: the built-in Content-Security-Policy does not
+# include an external IdP. The file is merged into it (not the OVERRIDE
+# variable, which would replace the defaults).
+Volume=/etc/opencloud/csp.yaml:/etc/opencloud/csp.yaml:ro,Z
+Environment=PROXY_CSP_CONFIG_FILE_LOCATION=/etc/opencloud/csp.yaml
 # Apps discover the IdP through OpenCloud's /.well-known/openid-configuration
 Environment=PROXY_OIDC_REWRITE_WELLKNOWN=true
 # Access tokens are checked at Pocket ID's userinfo endpoint (Pocket ID's
@@ -36,7 +39,7 @@ Environment=PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD=none
 Environment=WEB_OIDC_CLIENT_ID=OpenCloudWeb
 Environment=PROXY_OIDC_CLIENT_ID=OpenCloudWeb
 Environment=WEBFINGER_WEB_OIDC_CLIENT_ID=OpenCloudWeb
-Environment=WEB_OIDC_SCOPE=openid profile email groups
+Environment="WEB_OIDC_SCOPE=openid profile email groups"
 # A Pocket ID user is the OpenCloud user with the same username; one that
 # does not exist yet is created at its first sign-in
 Environment=PROXY_USER_OIDC_CLAIM=preferred_username
