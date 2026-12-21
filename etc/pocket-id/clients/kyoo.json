@@ -1,0 +1,15 @@
+{
+  "id": "kyoo",
+  "name": "Kyoo",
+  "logoUrl": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/kyoo.svg",
+  "isPublic": false,
+  "pkceEnabled": false,
+  "launchURL": "https://kyoo.yetenol.de",
+  "callbackURLs": ["https://kyoo.yetenol.de/auth/oidc/logged/pocketid"],
+  "allowedGroups": ["admins", "users"],
+  "secret": {
+    "file": "/var/mnt/data/@pocket-id/secrets/clients/kyoo.env",
+    "variable": "OIDC_POCKETID_SECRET",
+    "restart": "kyoo-auth.service"
+  }
+}
