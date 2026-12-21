@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply the Pocket ID groups and clients when /etc/pocket-id changes
+
+[Path]
+PathChanged=/etc/pocket-id/groups
+PathChanged=/etc/pocket-id/clients
+Unit=wysecloud-pocket-id-apply.service
+
+[Install]
+WantedBy=multi-user.target
