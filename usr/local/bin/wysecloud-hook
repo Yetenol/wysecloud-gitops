@@ -3,8 +3,10 @@
 # request on stdin/stdout, started by wysecloud-hook.socket. Traefik forwards
 # https://hooks.yetenol.de/github to it (etc/traefik/dynamic/hooks.yml).
 #
-#   push to main   start wysecloud-gitops-sync.service, which fetches the repo
-#                  itself: the payload only says "now", never what to apply
+#   push to main   create /run/wysecloud-gitops/pending: wysecloud-gitops-sync.path
+#                  starts the sync, which fetches the repo itself: the payload
+#                  only says "now", never what to apply. A push during a running
+#                  sync is not lost: the file outlives it and starts one more run.
 #   ping           sent once when the webhook is created
 #   anything else  ignored with 200, so GitHub shows no failed deliveries
 #
@@ -16,6 +18,7 @@
 set -euo pipefail
 
 BRANCH=main
+PENDING=${PENDING:-/run/wysecloud-gitops/pending}
 MAX_BODY=$((10 * 1024 * 1024))
 
 log() { echo "$*" >&2; }
@@ -68,9 +71,10 @@ case $event in
     if [ "$ref" != "refs/heads/$BRANCH" ]; then
       reply '200 OK' "ignored: ${ref:-no ref}"; exit 0
     fi
-    log "push to $BRANCH ($(jq -r '.after // empty | .[0:7]' "$body")), starting wysecloud-gitops-sync"
-    systemctl start --no-block wysecloud-gitops-sync.service
-    reply '202 Accepted' 'sync started' ;;
+    after=$(jq -r '.after // empty' "$body")
+    echo "$after" > "$PENDING"
+    log "push to $BRANCH (${after:0:7}), sync queued"
+    reply '202 Accepted' 'sync queued' ;;
   *)
     reply '200 OK' "ignored: ${event:-no event}" ;;
 esac

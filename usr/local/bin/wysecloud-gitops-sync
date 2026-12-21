@@ -1,6 +1,7 @@
 #!/bin/bash
 # Pull the wysecloud-gitops repo and apply its etc/ and usr/local/ trees to
-# /etc and /usr/local. Started by wysecloud-hook on every push to main, and by
+# /etc and /usr/local. Started on every push to main (wysecloud-hook creates
+# $PENDING, wysecloud-gitops-sync.path starts this), and by
 # wysecloud-gitops-sync.timer at boot and hourly in case a webhook was missed.
 #
 # - Every file under etc/ and usr/local/ in the repo is installed to the same
@@ -36,6 +37,7 @@ QUADLETS=/etc/containers/systemd
 UNITS=/etc/systemd/system
 PRESET=/etc/systemd/system-preset/50-wysecloud.preset
 TREES=(etc usr/local)
+PENDING=${PENDING:-/run/wysecloud-gitops/pending}
 
 unit() {  # quadlet file -> generated service name
   local f=${1##*/}
@@ -44,6 +46,10 @@ unit() {  # quadlet file -> generated service name
     *) echo "${f%.*}-${f##*.}.service" ;;
   esac
 }
+
+# Before the fetch: a push from now on creates it again, and the path unit
+# starts one more run once this one ends
+rm -f "$PENDING"
 
 [ -d "$DIR" ] || git clone -q --bare "$REPO" "$DIR"
 git -C "$DIR" fetch -q origin "$BRANCH"
@@ -151,11 +157,3 @@ if [ ${#changed[@]} -gt 0 ]; then
 fi
 
 echo "$new" > "$DIR/deployed"
-
-# A push during this run starts no second run: systemd merges the webhook's
-# start into the running one. Catch up on it now.
-head=$(git -C "$DIR" ls-remote origin "refs/heads/$BRANCH" | cut -f1) || head=
-if [ -n "$head" ] && [ "$head" != "$new" ]; then
-  echo "$BRANCH moved during the sync, syncing again"
-  exec "$0" "$@"
-fi

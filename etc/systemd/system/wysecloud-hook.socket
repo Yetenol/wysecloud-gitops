@@ -1,5 +1,5 @@
 [Unit]
-Description=GitHub webhook endpoint (starts the gitops sync on a merge)
+Description=GitHub webhook endpoint (queues the gitops sync on a merge)
 
 [Socket]
 # Reached only through Traefik (hooks.yetenol.de): the firewall accepts this

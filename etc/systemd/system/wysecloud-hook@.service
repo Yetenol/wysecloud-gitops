@@ -11,9 +11,10 @@ StandardInput=socket
 StandardOutput=socket
 StandardError=journal
 RuntimeMaxSec=60
-# Root only to run `systemctl start`; reachable from the internet, so it may
-# write nothing but its own /tmp
+# Reachable from the internet, so it may write nothing but its own /tmp and
+# the flag that queues a sync (wysecloud-gitops-sync.path creates the directory)
 NoNewPrivileges=yes
 ProtectSystem=strict
+ReadWritePaths=/run/wysecloud-gitops
 ProtectHome=yes
 PrivateTmp=yes

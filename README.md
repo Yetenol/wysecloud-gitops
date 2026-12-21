@@ -25,7 +25,7 @@ Units go in `etc/systemd/system/` and scripts in `usr/local/bin/`; enable a unit
 
 Changes reach the server when they happen instead of on a poll. A timer at boot and hourly catches any event that was missed, e.g. while the server was down.
 
-- **Config**: on every push GitHub sends a webhook to `https://hooks.yetenol.de/github`. Traefik forwards it to [`wysecloud-hook`](usr/local/bin/wysecloud-hook) on the host. The script checks the signature and, for a push to `main`, starts [`wysecloud-gitops-sync`](usr/local/bin/wysecloud-gitops-sync). The sync fetches the repo itself, so the webhook only decides when to sync, never what. Fallback: `wysecloud-gitops-sync.timer`.
+- **Config**: on every push GitHub sends a webhook to `https://hooks.yetenol.de/github`. Traefik forwards it to [`wysecloud-hook`](usr/local/bin/wysecloud-hook) on the host. The script checks the signature and, for a push to `main`, queues [`wysecloud-gitops-sync`](usr/local/bin/wysecloud-gitops-sync). The sync fetches the repo itself, so the webhook only decides when to sync, never what. Fallback: `wysecloud-gitops-sync.timer`.
 - **DNS**: the FRITZ!Box calls [`wysecloud-ddns`](usr/local/bin/wysecloud-ddns) when its addresses change, and the script updates the A and AAAA records for `yetenol.de` and `*.yetenol.de` at Porkbun (see [docs/dyndns.md](docs/dyndns.md)). Fallback: `wysecloud-ddns-check.timer`.
 - **OS and images** still follow their own schedules (see [Automatic updates](#automatic-updates)). `wysecloud-hook` dispatches on GitHub's event type, so another event, such as a new `config-*` release triggering a reinstall, can be added there.
 
