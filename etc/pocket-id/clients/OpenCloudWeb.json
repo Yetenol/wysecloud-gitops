@@ -1,0 +1,14 @@
+{
+  "id": "OpenCloudWeb",
+  "name": "OpenCloud",
+  "isPublic": true,
+  "pkceEnabled": true,
+  "launchURL": "https://files.yetenol.de",
+  "callbackURLs": [
+    "https://files.yetenol.de/",
+    "https://files.yetenol.de/oidc-callback.html",
+    "https://files.yetenol.de/oidc-silent-redirect.html"
+  ],
+  "logoutCallbackURLs": ["https://files.yetenol.de"],
+  "allowedGroups": ["admins", "users"]
+}

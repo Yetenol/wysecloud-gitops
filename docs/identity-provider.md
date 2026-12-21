@@ -45,6 +45,22 @@
 3. Check Administration → Users: you are the only user.
 4. Put every user into exactly one of the groups `admins` and `users` (`etc/pocket-id/groups/`): it decides their role in each service, and only their members may use the clients. Use the same username and email as in OpenCloud and Immich, so the existing accounts are found (see the service sections).
 
+## OpenCloud
+
+The built-in IdP is off (`OC_EXCLUDE_RUN_SERVICES=idp`); users stay in the built-in LDAP (`idm`). There is no password login any more, so the `admin` user from `init-output.txt` can no longer sign in.
+
+- **Existing account**: a Pocket ID user signs in as the OpenCloud user with the same **username** (`preferred_username` → `username`). Same username, same files and spaces. That matters beyond OpenCloud: `immich-server.container` mounts a personal space by its ID. A Pocket ID user with a new username gets a new, empty account.
+- **Role**: from the `opencloud_role` claim of the user's group, at every sign-in (`PROXY_ROLE_ASSIGNMENT_DRIVER=oidc`). A user in neither `admins` nor `users` cannot sign in.
+- **Clients**: `etc/pocket-id/clients/OpenCloud*.json`, all **public** (PKCE, no secret), for `admins` and `users`. Desktop, Android and iOS use the client IDs built into OpenCloud's apps; the web one is set in `opencloud.container`.
+
+### Rollout
+
+1. Put your user into `admins`.
+2. Merge. The sync restarts OpenCloud, and `wysecloud-pocket-id-apply` creates the four clients.
+3. Sign in on `https://files.yetenol.de`: it redirects to Pocket ID. Check that your files are there and that you have the admin settings.
+4. The desktop and mobile apps ask to sign in again; remove and re-add the account if they keep failing.
+5. If the web UI stays blank, look for Content-Security-Policy errors in the browser console.
+
 ## Recovery
 
 - **Lost passkey, other passkey left**: sign in with the other one, delete the lost one under your passkeys.

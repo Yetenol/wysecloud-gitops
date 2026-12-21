@@ -19,6 +19,38 @@ Environment=OC_URL=https://files.yetenol.de
 Environment=PROXY_HTTP_ADDR=0.0.0.0:9200
 # Traefik terminates TLS and talks plain HTTP to OpenCloud
 Environment=PROXY_TLS=false
+# Sign-in through Pocket ID on https://auth.yetenol.de (docs/identity-provider.md)
+# instead of the built-in IdP. Users stay in the built-in LDAP (idm).
+Environment=OC_EXCLUDE_RUN_SERVICES=idp
+Environment=OC_OIDC_ISSUER=https://auth.yetenol.de
+# Lets the web UI talk to it (Content-Security-Policy)
+Environment=IDP_DOMAIN=auth.yetenol.de
+# Apps discover the IdP through OpenCloud's /.well-known/openid-configuration
+Environment=PROXY_OIDC_REWRITE_WELLKNOWN=true
+# Access tokens are checked at Pocket ID's userinfo endpoint (Pocket ID's
+# tested setting for OpenCloud)
+Environment=PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD=none
+# Public PKCE clients, declared in pocket-id/clients/. Desktop, Android and
+# iOS use OpenCloud's fixed IDs (OpenCloudDesktop, OpenCloudAndroid,
+# OpenCloudIOS); the web one is set here.
+Environment=WEB_OIDC_CLIENT_ID=OpenCloudWeb
+Environment=PROXY_OIDC_CLIENT_ID=OpenCloudWeb
+Environment=WEBFINGER_WEB_OIDC_CLIENT_ID=OpenCloudWeb
+Environment=WEB_OIDC_SCOPE=openid profile email groups
+# A Pocket ID user is the OpenCloud user with the same username; one that
+# does not exist yet is created at its first sign-in
+Environment=PROXY_USER_OIDC_CLAIM=preferred_username
+Environment=PROXY_USER_CS3_CLAIM=username
+Environment=PROXY_AUTOPROVISION_ACCOUNTS=true
+Environment=PROXY_AUTOPROVISION_CLAIM_USERNAME=preferred_username
+Environment=PROXY_AUTOPROVISION_CLAIM_EMAIL=email
+Environment=PROXY_AUTOPROVISION_CLAIM_DISPLAYNAME=name
+Environment=PROXY_AUTOPROVISION_CLAIM_GROUPS=groups
+# The role comes from the opencloud_role claim of the user's Pocket ID group,
+# at every sign-in. Without one, the sign-in fails.
+Environment=PROXY_ROLE_ASSIGNMENT_DRIVER=oidc
+Environment=PROXY_ROLE_ASSIGNMENT_OIDC_CLAIM=opencloud_role
+Environment=GRAPH_ASSIGN_DEFAULT_USER_ROLE=false
 AutoUpdate=registry
 
 [Service]
