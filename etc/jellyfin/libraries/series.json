@@ -1,0 +1,13 @@
+{
+  "Name": "Series",
+  "CollectionType": "tvshows",
+  "Paths": ["/media/7174f634-361b-4220-853f-2aad2acfa03e/Shows"],
+  "LibraryOptions": {
+    "EnableRealtimeMonitor": true,
+    "SaveLocalMetadata": false,
+    "MetadataSavers": [],
+    "SaveSubtitlesWithMedia": false,
+    "SaveLyricsWithMedia": false,
+    "SaveTrickplayWithMedia": false
+  }
+}

@@ -1,0 +1,19 @@
+# shellcheck shell=bash
+# Sourced by wysecloud-setup (helpers and $SV are defined there).
+#   @jellyfin/              snapshotted and backed up
+#     secrets/admin.env     local admin, created by wysecloud-jellyfin-apply
+#                           in the startup wizard
+#     config/               settings, users, watch state, plugins
+#   @jellyfin-cache/        not backed up: artwork, transcodes
+#     metadata/ cache/
+# The Pocket ID client secret is in @pocket-id/secrets/clients/jellyfin.env.
+subvol "$SV"
+subvol "$DATA/@jellyfin-cache"
+install -d -m 0700 "$SV/secrets"
+mkdir -p "$SV/config" "$DATA/@jellyfin-cache/metadata" "$DATA/@jellyfin-cache/cache"
+
+# A new password would not match the admin in Jellyfin's database, and
+# wysecloud-jellyfin-apply could not sign in
+if missing "$SV/secrets/admin.env" "$SV/config/data"; then
+  write "$SV/secrets/admin.env" "ADMIN_USERNAME=wysecloud-admin" "ADMIN_PASSWORD=$(openssl rand -base64 18)"
+fi

@@ -1,0 +1,47 @@
+[Unit]
+Description=Jellyfin video server (https://videos.yetenol.de)
+RequiresMountsFor=/var/mnt/data
+# Creates @jellyfin, @jellyfin-cache and the admin secret:
+# /usr/local/lib/wysecloud/setup/jellyfin
+Requires=wysecloud-setup@jellyfin.service
+After=wysecloud-setup@jellyfin.service
+# Applies etc/jellyfin on every start. The first one completes the startup
+# wizard before anybody else can. Here rather than WantedBy= in the unit: the
+# sync starts a new quadlet before it applies the presets.
+Wants=wysecloud-jellyfin-apply.service
+# Reads OpenCloud's project spaces, which exist only once the first one is
+# created in OpenCloud (docs/jellyfin.md)
+ConditionPathIsDirectory=/var/mnt/data/@opencloud/storage/users/projects
+
+[Container]
+Image=docker.io/jellyfin/jellyfin:latest
+ContainerName=jellyfin
+Network=proxy.network
+# Served by Traefik on https://videos.yetenol.de, route in traefik/dynamic/jellyfin.yml
+Environment=JELLYFIN_PublishedServerUrl=https://videos.yetenol.de
+Environment=TZ=Europe/Berlin
+# Settings, users, watch state and plugins (backed up)
+Volume=/var/mnt/data/@jellyfin/config:/config:Z
+# Artwork, transcodes and other regenerable files, in a subvolume that is not backed up
+Volume=/var/mnt/data/@jellyfin-cache/metadata:/config/metadata:Z
+Volume=/var/mnt/data/@jellyfin-cache/cache:/cache:Z
+# OpenCloud project spaces, read-only (shared SELinux label, like Immich's
+# Pictures). Each space is projects/<space ID>; a library points at one of them.
+Volume=/var/mnt/data/@opencloud/storage/users/projects:/media:ro,z
+# Intel Quick Sync for hardware transcoding
+AddDevice=/dev/dri
+HealthCmd=curl --noproxy localhost -Lfs http://localhost:8096/health
+HealthInterval=30s
+HealthStartupCmd=curl --noproxy localhost -Lfs http://localhost:8096/health
+HealthStartupInterval=5s
+Notify=healthy
+AutoUpdate=registry
+# If memory runs out, kill Jellyfin before OpenCloud (it restarts automatically)
+PodmanArgs=--oom-score-adj=500
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

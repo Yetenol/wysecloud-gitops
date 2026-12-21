@@ -1,0 +1,14 @@
+[Unit]
+Description=Apply the Jellyfin settings when /etc/jellyfin or its SSO secret changes
+
+[Path]
+PathChanged=/etc/jellyfin/config
+PathChanged=/etc/jellyfin/libraries
+PathChanged=/etc/jellyfin/plugins
+PathChanged=/etc/jellyfin/sso
+# Written by wysecloud-pocket-id-apply when it sets a new client secret
+PathChanged=/var/mnt/data/@pocket-id/secrets/clients/jellyfin.env
+Unit=wysecloud-jellyfin-apply.service
+
+[Install]
+WantedBy=multi-user.target

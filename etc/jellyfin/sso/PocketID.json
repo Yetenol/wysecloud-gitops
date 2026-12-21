@@ -1,0 +1,13 @@
+{
+  "OidEndpoint": "https://auth.yetenol.de",
+  "OidClientId": "jellyfin",
+  "Enabled": true,
+  "EnableAuthorization": true,
+  "EnableAllFolders": true,
+  "Roles": ["admins", "users"],
+  "AdminRoles": ["admins"],
+  "RoleClaim": "groups",
+  "OidScopes": ["groups"],
+  "DefaultUsernameClaim": "preferred_username",
+  "SchemeOverride": "https"
+}
