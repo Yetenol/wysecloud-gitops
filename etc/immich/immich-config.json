@@ -20,7 +20,11 @@
     "clientId": "immich",
     "buttonText": "Login with Pocket ID",
     "autoRegister": false,
+    "autoLaunch": true,
     "roleClaim": "immich_role"
+  },
+  "passwordLogin": {
+    "enabled": false
   },
   "server": {
     "externalDomain": "https://photos.yetenol.de"

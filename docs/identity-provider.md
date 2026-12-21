@@ -90,8 +90,17 @@ The built-in IdP is off (`OC_EXCLUDE_RUN_SERVICES=idp`); users stay in the built
 1. Merge. `wysecloud-pocket-id-apply` creates the client, writes its secret and restarts `miniflux`.
 2. Link your account (above). Sign out, sign in with "Pocket ID".
 
+## Password logins off
+
+The last step, a change of its own: merge it only once every account is linked in Immich and Miniflux and signs in through Pocket ID.
+
+- Immich: `passwordLogin.enabled: false`, and `autoLaunch` sends the login page straight to Pocket ID (`/auth/login?autoLaunch=0` shows it anyway).
+- Miniflux: `DISABLE_LOCAL_AUTH=1` hides the password form and rejects passwords in the REST API too; API keys keep working.
+- OpenCloud has no password login since its switch.
+
 ## Recovery
 
 - **Lost passkey, other passkey left**: sign in with the other one, delete the lost one under your passkeys.
 - **All passkeys lost**: over SSH, `sudo podman exec pocket-id /app/pocket-id one-time-access-token <username>` prints a sign-in link valid for an hour. Register a new passkey within 10 minutes after signing in with it.
 - **Pocket ID down**: no service accepts new logins; running sessions and app tokens keep working until they expire. `journalctl -u pocket-id`.
+- **Immich password login for a moment**: `immich-admin enable-password-login` does not help, the config file wins over it. Stop the sync (`sudo systemctl stop wysecloud-gitops-sync.timer`), set `passwordLogin.enabled` to `true` in `/etc/immich/immich-config.json` and `sudo systemctl restart immich-server`. Starting the timer again restores the file from the repo and restarts Immich.
