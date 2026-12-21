@@ -76,6 +76,20 @@ The built-in IdP is off (`OC_EXCLUDE_RUN_SERVICES=idp`); users stay in the built
 2. Link your account (above). Sign out, sign in with "Login with Pocket ID".
 3. Mobile app: sign out, then sign in with the OAuth button.
 
+## Miniflux
+
+`OAUTH2_*` in `miniflux.container`. The client secret is in `@miniflux/secrets/oidc.env` as `OAUTH2_CLIENT_SECRET=...`, written by `wysecloud-pocket-id-apply`.
+
+- **Existing account**: link it while password login still works: sign in with the password, then Settings → the button that links your Pocket ID account. An unlinked Pocket ID sign-in creates a new, empty account instead (`OAUTH2_USER_CREATION=1`), named after the Pocket ID username.
+- **Admin**: Miniflux takes no role from Pocket ID; make an account admin in Miniflux itself.
+- **Feed reader apps** keep working: they use Miniflux API keys (Settings → API Keys), or the Fever / Google Reader passwords set in the integrations, not the login.
+- **Client**: `etc/pocket-id/clients/miniflux.json`, **confidential** with PKCE, for `admins` and `users`.
+
+### Rollout
+
+1. Merge. `wysecloud-pocket-id-apply` creates the client, writes its secret and restarts `miniflux`.
+2. Link your account (above). Sign out, sign in with "Pocket ID".
+
 ## Recovery
 
 - **Lost passkey, other passkey left**: sign in with the other one, delete the lost one under your passkeys.
