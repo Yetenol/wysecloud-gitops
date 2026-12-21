@@ -1,0 +1,17 @@
+{
+  "id": "immich",
+  "name": "Immich",
+  "isPublic": false,
+  "launchURL": "https://photos.yetenol.de",
+  "callbackURLs": [
+    "https://photos.yetenol.de/auth/login",
+    "https://photos.yetenol.de/user-settings",
+    "app.immich:///oauth-callback"
+  ],
+  "allowedGroups": ["admins", "users"],
+  "secret": {
+    "file": "/var/mnt/data/@immich/secrets/oauth.env",
+    "variable": "IMMICH_CONFIG_OAUTH_CLIENT_SECRET",
+    "restart": "immich-server.service"
+  }
+}

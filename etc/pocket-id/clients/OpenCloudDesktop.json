@@ -1,0 +1,8 @@
+{
+  "id": "OpenCloudDesktop",
+  "name": "OpenCloud Desktop",
+  "isPublic": true,
+  "pkceEnabled": true,
+  "callbackURLs": ["http://127.0.0.1", "http://localhost"],
+  "allowedGroups": ["admins", "users"]
+}

@@ -45,6 +45,51 @@
 3. Check Administration → Users: you are the only user.
 4. Put every user into exactly one of the groups `admins` and `users` (`etc/pocket-id/groups/`): it decides their role in each service, and only their members may use the clients. Use the same username and email as in OpenCloud and Immich, so the existing accounts are found (see the service sections).
 
+## OpenCloud
+
+The built-in IdP is off (`OC_EXCLUDE_RUN_SERVICES=idp`); users stay in the built-in LDAP (`idm`). There is no password login any more, so the `admin` user from `init-output.txt` can no longer sign in.
+
+- **Existing account**: a Pocket ID user signs in as the OpenCloud user with the same **username** (`preferred_username` → `username`). Same username, same files and spaces. That matters beyond OpenCloud: `immich-server.container` mounts a personal space by its ID. A Pocket ID user with a new username gets a new, empty account.
+- **Role**: from the `opencloud_role` claim of the user's group, at every sign-in (`PROXY_ROLE_ASSIGNMENT_DRIVER=oidc`). A user in neither `admins` nor `users` cannot sign in.
+- **Clients**: `etc/pocket-id/clients/OpenCloud*.json`, all **public** (PKCE, no secret), for `admins` and `users`. Desktop, Android and iOS use the client IDs built into OpenCloud's apps; the web one is set in `opencloud.container`.
+
+### Rollout
+
+1. Put your user into `admins`.
+2. Merge. The sync restarts OpenCloud, and `wysecloud-pocket-id-apply` creates the four clients.
+3. Sign in on `https://files.yetenol.de`: it redirects to Pocket ID. Check that your files are there and that you have the admin settings.
+4. The desktop and mobile apps ask to sign in again; remove and re-add the account if they keep failing.
+5. If the web UI stays blank, look for Content-Security-Policy errors in the browser console.
+
+## Immich
+
+`oauth` in `immich-config.json`. The client secret is in `@immich/secrets/oauth.env` as `IMMICH_CONFIG_OAUTH_CLIENT_SECRET=...`, written by `wysecloud-pocket-id-apply` (an environment variable overrides the config file, and this one stays out of the public repo).
+
+- **Existing account**: link it while password login still works: sign in with the password, then Account settings → OAuth → **Link to OAuth**. Then it does not depend on the emails matching.
+- **New users**: `autoRegister` is off. Create the user in Immich first with the same email as in Pocket ID.
+- **Role**: `immich_role` from the user's group (`admin` or `user`).
+- **Client**: `etc/pocket-id/clients/immich.json`, **confidential**, for `admins` and `users`. `app.immich:///oauth-callback` is the mobile app.
+
+### Rollout
+
+1. Merge. `wysecloud-pocket-id-apply` creates the client, writes its secret and restarts `immich-server`.
+2. Link your account (above). Sign out, sign in with "Login with Pocket ID".
+3. Mobile app: sign out, then sign in with the OAuth button.
+
+## Miniflux
+
+`OAUTH2_*` in `miniflux.container`. The client secret is in `@miniflux/secrets/oidc.env` as `OAUTH2_CLIENT_SECRET=...`, written by `wysecloud-pocket-id-apply`.
+
+- **Existing account**: link it while password login still works: sign in with the password, then Settings → the button that links your Pocket ID account. An unlinked Pocket ID sign-in creates a new, empty account instead (`OAUTH2_USER_CREATION=1`), named after the Pocket ID username.
+- **Admin**: Miniflux takes no role from Pocket ID; make an account admin in Miniflux itself.
+- **Feed reader apps** keep working: they use Miniflux API keys (Settings → API Keys), or the Fever / Google Reader passwords set in the integrations, not the login.
+- **Client**: `etc/pocket-id/clients/miniflux.json`, **confidential** with PKCE, for `admins` and `users`.
+
+### Rollout
+
+1. Merge. `wysecloud-pocket-id-apply` creates the client, writes its secret and restarts `miniflux`.
+2. Link your account (above). Sign out, sign in with "Pocket ID".
+
 ## Recovery
 
 - **Lost passkey, other passkey left**: sign in with the other one, delete the lost one under your passkeys.
