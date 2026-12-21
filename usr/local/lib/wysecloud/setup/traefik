@@ -1,0 +1,15 @@
+# shellcheck shell=bash
+# Sourced by wysecloud-setup (helpers and $SV are defined there).
+#   @traefik/               reverse proxy
+#     secrets/dns.env       Porkbun API keys (Let's Encrypt, wysecloud-ddns) and
+#                           DDNS_KEY for the FRITZ!Box, created by hand
+#     secrets/webhook.env   WEBHOOK_SECRET for the GitHub webhook (wysecloud-hook)
+#     acme/                 acme.json: Let's Encrypt account and certificates
+subvol "$SV"
+install -d -m 0700 "$SV/secrets" "$SV/acme"
+[ -e "$SV/secrets/dns.env" ] \
+  || echo "note: $SV/secrets/dns.env missing (Porkbun API keys), traefik and wysecloud-ddns stay off"
+if missing "$SV/secrets/webhook.env"; then
+  write "$SV/secrets/webhook.env" "WEBHOOK_SECRET=$(openssl rand -hex 32)"
+  echo "set WEBHOOK_SECRET from $SV/secrets/webhook.env as the GitHub webhook's secret"
+fi

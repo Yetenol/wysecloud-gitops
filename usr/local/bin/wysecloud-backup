@@ -1,39 +1,47 @@
 #!/bin/bash
 # Nightly local backup (run by wysecloud-backup.timer, then wysecloud-offsite).
-# 1. Takes read-only snapshots of the data subvolumes in @snapshots. A btrfs
-#    snapshot is atomic, so the live Postgres directory in @immich is
-#    crash-consistent; Immich's own nightly dump (@immich/data/backups) is
-#    in the snapshot as well. @immich-cache is regenerable and not snapshotted.
+# 1. Takes read-only snapshots in @snapshots of every top-level subvolume on
+#    the data disk, so a new service's @<name> is backed up without a change
+#    here. Left out: @snapshots itself, @restore (wysecloud-offsite's restore
+#    target) and @*-cache, which is regenerable. A btrfs snapshot is atomic,
+#    so a live Postgres directory is crash-consistent; Immich's own nightly
+#    dump (@immich/data/backups) is in the snapshot as well.
 # 2. Prunes snapshots: keeps the last KEEP_DAILY days plus the oldest
-#    snapshot of each of the last KEEP_MONTHLY months.
+#    snapshot of each of the last KEEP_MONTHLY months, per subvolume. A
+#    removed service's last snapshots are kept; delete them by hand.
 # This protects against accidental deletion, NOT against loss of the data
 # disk itself: that needs the offsite copy.
 set -euo pipefail
 
 DATA=/var/mnt/data
 SNAP=$DATA/@snapshots
-SUBVOLS=(@opencloud @immich @miniflux @pocket-id @traefik @ssh)
 KEEP_DAILY=${KEEP_DAILY:-14}
 KEEP_MONTHLY=${KEEP_MONTHLY:-6}
 TODAY=$(date +%F)
+DATE='20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
 
 mountpoint -q "$DATA" || { echo "$DATA is not mounted" >&2; exit 1; }
 [ -d "$SNAP" ] || btrfs subvolume create "$SNAP"
 
 # --- 1. snapshots -----------------------------------------------------------
-for sv in "${SUBVOLS[@]}"; do
+for d in "$DATA"/@*; do
+  sv=${d##*/}
+  case $sv in @snapshots|@restore|*-cache) continue ;; esac
+  # The root of a subvolume always has inode 256; skip plain directories
+  [ "$(stat -c %i "$d")" = 256 ] || continue
   target="$SNAP/$sv.$TODAY"
   if [ -e "$target" ]; then
     echo "snapshot $target exists, skipping"
   else
-    btrfs subvolume snapshot -r "$DATA/$sv" "$target" >/dev/null
+    btrfs subvolume snapshot -r "$d" "$target" >/dev/null
     echo "created snapshot $target"
   fi
 done
 
 # --- 2. prune ---------------------------------------------------------------
-for sv in "${SUBVOLS[@]}"; do
-  mapfile -t all < <(find "$SNAP" -maxdepth 1 -name "$sv.20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]" | sort -r)
+# Per subvolume that has snapshots, also one no longer on the disk
+for sv in $(find "$SNAP" -maxdepth 1 -name "@*.$DATE" -printf '%f\n' | sed 's/\.[^.]*$//' | sort -u); do
+  mapfile -t all < <(find "$SNAP" -maxdepth 1 -name "$sv.$DATE" | sort -r)
   [ "${#all[@]}" -gt 0 ] || continue
   declare -A keep=()
   # newest KEEP_DAILY

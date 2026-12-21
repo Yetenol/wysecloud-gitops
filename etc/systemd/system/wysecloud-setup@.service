@@ -1,0 +1,15 @@
+[Unit]
+Description=Prepare the data disk for %i
+# No [Install]: pulled in by the service's containers, which have
+# Requires=wysecloud-setup@%i.service and After= on it. Steps in
+# /usr/local/lib/wysecloud/setup/%i.
+RequiresMountsFor=/var/mnt/data
+# A brand-new disk pulls the OpenCloud image for `opencloud init`
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/wysecloud-setup %i
+TimeoutStartSec=15min

@@ -1,6 +1,9 @@
 [Unit]
 Description=Traefik reverse proxy (HTTPS on 443, Let's Encrypt via DNS-01)
 RequiresMountsFor=/var/mnt/data
+# Creates @traefik and its secrets: /usr/local/lib/wysecloud/setup/traefik
+Requires=wysecloud-setup@traefik.service
+After=wysecloud-setup@traefik.service
 # DNS challenge provider and its API keys, created by hand (mode 0600):
 #   TRAEFIK_CERTIFICATESRESOLVERS_LE_ACME_DNSCHALLENGE_PROVIDER=porkbun
 #   PORKBUN_API_KEY=pk1_...

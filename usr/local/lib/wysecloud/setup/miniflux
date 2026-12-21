@@ -1,0 +1,20 @@
+# shellcheck shell=bash
+# Sourced by wysecloud-setup (helpers and $SV are defined there).
+#   @miniflux/              snapshotted and backed up
+#     secrets/              db.env (DB password and URL), admin.env (first user)
+#     postgres/             Miniflux database (nodatacow)
+# The Pocket ID client secret is in @pocket-id/secrets/clients/miniflux.env.
+subvol "$SV"
+install -d -m 0700 "$SV/secrets"
+nocow "$SV/postgres"
+
+if missing "$SV/secrets/db.env" "$SV/postgres"; then
+  pw=$(openssl rand -hex 24)
+  write "$SV/secrets/db.env" "POSTGRES_PASSWORD=$pw" \
+    "DATABASE_URL=postgres://miniflux:$pw@miniflux_postgres/miniflux?sslmode=disable"
+fi
+# Read by Miniflux only while the user does not exist; changing the password
+# in the web UI later does not update this file.
+if missing "$SV/secrets/admin.env"; then
+  write "$SV/secrets/admin.env" "ADMIN_USERNAME=admin" "ADMIN_PASSWORD=$(openssl rand -base64 18)"
+fi

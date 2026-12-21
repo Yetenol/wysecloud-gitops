@@ -3,6 +3,9 @@ Description=Create Immich albums from OpenCloud event folders (hourly)
 Requires=immich-server.service
 After=immich-server.service
 RequiresMountsFor=/var/mnt/data
+# Creates @immich and its secrets: /usr/local/lib/wysecloud/setup/immich
+Requires=wysecloud-setup@immich.service
+After=wysecloud-setup@immich.service
 # API_KEY=<Immich API key>, created by hand in the Immich web UI
 ConditionPathExists=/var/mnt/data/@immich/secrets/album-creator.env
 

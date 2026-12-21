@@ -1,0 +1,21 @@
+# shellcheck shell=bash
+# Sourced by wysecloud-setup (helpers and $SV are defined there).
+#   @pocket-id/             identity provider, snapshotted and backed up
+#     secrets/pocket-id.env ENCRYPTION_KEY, encrypts the signing keys in data/;
+#                           STATIC_API_KEY of wysecloud-pocket-id-apply
+#     secrets/clients/      <client>.env: secrets of confidential clients,
+#                           written by wysecloud-pocket-id-apply
+#     data/                 SQLite database: users, passkeys, OIDC clients
+#     cache/                regenerable
+PID_UID=65532   # user in the Pocket ID image
+subvol "$SV"
+install -d -m 0700 "$SV/secrets" "$SV/secrets/clients"
+install -d -m 0700 -o "$PID_UID" -g "$PID_UID" "$SV/data" "$SV/cache"
+if missing "$SV/secrets/pocket-id.env" "$SV/data"; then
+  write "$SV/secrets/pocket-id.env" "ENCRYPTION_KEY=$(openssl rand -base64 32)"
+fi
+if ! grep -q '^STATIC_API_KEY=' "$SV/secrets/pocket-id.env"; then
+  # Can be replaced at any time
+  printf 'STATIC_API_KEY=%s\n' "$(openssl rand -hex 32)" >> "$SV/secrets/pocket-id.env"
+  echo "added STATIC_API_KEY to $SV/secrets/pocket-id.env"
+fi

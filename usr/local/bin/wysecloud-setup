@@ -1,0 +1,68 @@
+#!/bin/bash
+# wysecloud-setup <service>: prepare one service's part of the data disk, run
+# by wysecloud-setup@<service>.service before the service's containers start
+# (they have Requires= and After= on it). Runs on every boot and every start
+# of the unit, so a service added through the gitops sync is set up the
+# moment the sync starts it, without SSH or a reboot.
+#
+# The steps for <service> are in /usr/local/lib/wysecloud/setup/<service>,
+# a bash snippet sourced with the helpers below. Each step creates only what
+# is missing; on a normal boot and on a reinstall it only checks. A step
+# refuses to generate a secret next to existing data the secret would not
+# match.
+#
+# Layout of the data disk: one subvolume per service, @<service>. Everything
+# that is not re-downloadable lives there, so a reinstalled SSD reconnects to
+# it without any restore. wysecloud-backup snapshots every top-level
+# subvolume except @snapshots, @restore and @*-cache (regenerable).
+set -euo pipefail
+
+NAME=${1:?usage: wysecloud-setup <service>}
+DATA=${DATA:-/var/mnt/data}
+SETUP=${SETUP:-/usr/local/lib/wysecloud/setup}
+QUADLETS=${QUADLETS:-/etc/containers/systemd}
+SV=$DATA/@$NAME   # the service's subvolume
+
+die() { echo "$*" >&2; exit 1; }
+empty() { [ -z "$(ls -A "$1" 2>/dev/null)" ]; }
+
+# subvol <path>: create a btrfs subvolume. A plain directory in its place is
+# an error: snapshots, rollback and send/receive work per subvolume.
+subvol() {
+  if [ ! -e "$1" ]; then
+    btrfs subvolume create "$1" >/dev/null
+    echo "created $1"
+  elif [ "$(stat -c %i "$1")" != 256 ]; then
+    die "$1 exists but is not a btrfs subvolume. Move its content into a new subvolume: btrfs subvolume create $1.new, cp -a --reflink, mv."
+  fi
+}
+
+# nocow <dir>: create a directory for a database. Postgres and SQLite rewrite
+# pages in place: avoid btrfs CoW fragmentation. Only takes effect on an empty
+# directory, so it is set only when the directory is new.
+nocow() {
+  [ ! -d "$1" ] || return 0
+  mkdir -p "$1"
+  chattr +C "$1" || echo "warning: could not set nodatacow on $1"
+}
+
+# missing <secret file> [<data dir>]: true if the secret has to be generated.
+# Fails if the data dir already has data that a new secret would not match.
+missing() {
+  [ ! -e "$1" ] || return 1
+  [ $# -lt 2 ] || empty "$2" \
+    || die "$1 is missing but $2 has data. Restore $1 from a snapshot; a new secret would not match."
+}
+
+# write <file> <line>...: write a secret file, readable by root only
+write() {
+  local f=$1; shift
+  (umask 077; printf '%s\n' "$@" > "$f")
+  echo "generated $f"
+}
+
+mountpoint -q "$DATA" || die "$DATA is not mounted"
+[ -f "$SETUP/$NAME" ] || die "no setup steps for $NAME in $SETUP"
+# shellcheck source=/dev/null
+. "$SETUP/$NAME"
+echo "$SV ready"

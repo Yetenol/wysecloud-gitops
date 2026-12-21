@@ -9,7 +9,7 @@
   "callbackURLs": ["https://feeds.yetenol.de/oauth2/oidc/callback"],
   "allowedGroups": ["admins", "users"],
   "secret": {
-    "file": "/var/mnt/data/@miniflux/secrets/oidc.env",
+    "file": "/var/mnt/data/@pocket-id/secrets/clients/miniflux.env",
     "variable": "OAUTH2_CLIENT_SECRET",
     "restart": "miniflux.service"
   }
