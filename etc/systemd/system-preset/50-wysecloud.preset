@@ -15,6 +15,7 @@ enable wysecloud-ddns-check.timer
 enable wysecloud-pocket-id-apply.service
 enable wysecloud-pocket-id-apply.path
 enable wysecloud-jellyfin-apply.path
+enable wysecloud-trash-purge.timer
 # Units from the image
 enable nftables.service
 enable podman-auto-update.timer
