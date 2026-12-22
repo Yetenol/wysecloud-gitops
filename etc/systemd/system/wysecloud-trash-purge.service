@@ -1,0 +1,12 @@
+[Unit]
+Description=Purge OpenCloud trash-bin items older than 30 days
+Requisite=opencloud.service
+After=opencloud.service
+
+[Service]
+Type=oneshot
+# OpenCloud has no schedule of its own: the command only asks the
+# storage-users service to purge, which then deletes in the background.
+# Retention: STORAGE_USERS_PURGE_TRASH_BIN_PERSONAL_DELETE_BEFORE and
+# ..._PROJECT_DELETE_BEFORE in opencloud.container, both 720h by default.
+ExecStart=/usr/bin/podman exec opencloud opencloud storage-users trash-bin purge-expired

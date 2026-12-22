@@ -1,0 +1,9 @@
+[Unit]
+Description=Purge expired OpenCloud trash nightly, after the container updates
+
+[Timer]
+OnCalendar=*-*-* 02:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
