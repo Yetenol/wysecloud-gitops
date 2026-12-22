@@ -3,7 +3,6 @@
 [![OpenCloud](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ffiles.yetenol.de%2Fstatus.php&query=%24.productversion&prefix=v&label=OpenCloud)](https://files.yetenol.de)
 [![Immich](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fphotos.yetenol.de%2Fapi%2Fserver%2Fversion-history&query=%24%5B0%5D.version&prefix=v&label=Immich)](https://photos.yetenol.de)
 [![Jellyfin](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fvideos.yetenol.de%2FSystem%2FInfo%2FPublic&query=%24.Version&prefix=v&label=Jellyfin)](https://videos.yetenol.de)
-[![Kyoo](https://img.shields.io/website?url=https%3A%2F%2Fkyoo.yetenol.de%2F.well-known%2Fjwks.json&label=Kyoo&up_message=up&down_message=down)](https://kyoo.yetenol.de)
 [![Miniflux](https://img.shields.io/website?url=https%3A%2F%2Ffeeds.yetenol.de%2Fhealthcheck&label=Miniflux&up_message=up&down_message=down)](https://feeds.yetenol.de)
 [![Pocket ID](https://img.shields.io/website?url=https%3A%2F%2Fauth.yetenol.de%2Fhealthz&label=Pocket%20ID&up_message=up&down_message=down)](https://auth.yetenol.de)
 
