@@ -40,7 +40,7 @@ The credstore is encrypted with `--with-key=host`: the TPM on TPM2 hardware, oth
 sudo du -sh /var/mnt/data/@* | grep -vE '@(snapshots|restore)|-cache'
 ```
 
-Restic deduplicates across snapshots and compresses, but photos and videos are already compressed, so the repository starts at roughly the live size and grows slowly (the offsite retention keeps 7 daily, 5 weekly, 12 monthly snapshots; mostly-static data adds little). Storage Box snapshots also use space, for files changed or deleted since they were taken. Rule of thumb: **the smallest box that is ≥ 1.5–2× the sum above**. `@jellyfin` and `@immich` dominate — check them first.
+Restic deduplicates across snapshots and compresses, but photos and videos are already compressed, so the repository starts at roughly the live size and grows slowly (the offsite retention keeps 7 daily, 5 weekly, 12 monthly snapshots; mostly-static data adds little). Storage Box snapshots also use space, for files changed or deleted since they were taken. Rule of thumb: **the smallest box that is ≥ 1.5–2× the sum above**. On wysecloud `@opencloud` dominates by far — 610 GB of the ~611 GB total measured in December 2026, with `@jellyfin` and `@immich` still small — check it first.
 
 Leftover subvolumes of removed services are backed up too, since `wysecloud-backup` snapshots every top-level subvolume. Kyoo was reverted (#29): if `@kyoo` still exists on the data disk, delete it (or rename it to `@kyoo-cache`) before the first full upload.
 
