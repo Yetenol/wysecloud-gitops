@@ -1,12 +1,14 @@
 #!/bin/bash
-# Offsite backup with restic over SFTP (Hetzner Storage Box), run after wysecloud-backup.
+# Offsite backup with restic via rclone over SSH (Hetzner Storage Box), run after
+# wysecloud-backup. The server holds only an append-only key: the forced command in
+# the box's authorized_keys replaces whatever arguments restic sends, so the
+# repository path lives there, not here. The key can add and read backups but never
+# delete; init and pruning run from the workstation (see docs/backup.md, PR 2).
 #   wysecloud-offsite backup [--only <subvolume>]...
 #                                     back up the newest snapshots, those wysecloud-backup took;
 #                                     --only (repeatable, name without the @) backs up just that
 #                                     subvolume, tagged partial so it never counts toward the
-#                                     --tag nightly retention; prunes on Sundays, checks 2% of
-#                                     the data on the 1st
-#   wysecloud-offsite init            create the repository (once)
+#                                     --tag nightly retention; checks 2% of the data on the 1st
 #   wysecloud-offsite <restic args>   anything else, e.g. snapshots, check, restore latest
 #                                     --target /restore (= /var/mnt/data/@restore)
 # Config: /etc/wysecloud/offsite.env (see etc/wysecloud/offsite.env.example in the repo).
@@ -32,21 +34,24 @@ fi
 
 # shellcheck source=/dev/null
 . "$CONF"
-: "${OFFSITE_HOST:?}" "${OFFSITE_USER:?}" "${OFFSITE_PATH:=wysecloud}" "${OFFSITE_PORT:=23}"
+: "${OFFSITE_HOST:?}" "${OFFSITE_USER:?}" "${OFFSITE_PORT:=23}"
 KNOWN_HOSTS=${OFFSITE_KNOWN_HOSTS:-/etc/wysecloud/offsite-known_hosts}
 mkdir -p "$CACHE"
 
 # $1: extra podman args (mounts), rest: restic args
+# rclone backend: restic appends "serve restic --stdio" and the repository to
+# rclone.program; the box's forced command replaces all of that (the repository
+# path lives in the box's authorized_keys, not in offsite.env).
 restic() {
   local mounts=$1; shift
   # shellcheck disable=SC2086 # $mounts is a list of podman options
   podman run --rm --network host --security-opt label=disable --hostname wysecloud \
     -v "$CREDENTIALS_DIRECTORY:/creds:ro" -v "$KNOWN_HOSTS:/known_hosts:ro" -v "$CACHE:/cache" \
     $mounts \
-    -e RESTIC_REPOSITORY="sftp:$OFFSITE_USER@$OFFSITE_HOST:$OFFSITE_PATH" \
+    -e RESTIC_REPOSITORY=rclone: \
     -e RESTIC_PASSWORD_FILE=/creds/wysecloud-restic-password -e RESTIC_CACHE_DIR=/cache \
     "$IMAGE" \
-    -o sftp.command="ssh -F /dev/null -p $OFFSITE_PORT -i /creds/wysecloud-offsite-ssh-key -o UserKnownHostsFile=/known_hosts -o StrictHostKeyChecking=yes -o ServerAliveInterval=60 $OFFSITE_USER@$OFFSITE_HOST -s sftp" \
+    -o rclone.program="ssh -F /dev/null -p $OFFSITE_PORT -i /creds/wysecloud-offsite-ssh-key -o UserKnownHostsFile=/known_hosts -o StrictHostKeyChecking=yes -o ServerAliveInterval=60 $OFFSITE_USER@$OFFSITE_HOST" \
     "$@"
 }
 
@@ -85,15 +90,14 @@ backup)
     mounts+=" -v $s:/backup/${sv#@}:ro"
   done
   restic "$mounts" backup --host wysecloud --tag "$tag" /backup
-  if [ "$(date +%u)" = 7 ]; then
-    restic "" forget --host wysecloud --tag nightly --keep-daily 7 --keep-weekly 5 --keep-monthly 12 --prune
-  fi
+  # No prune here: deleting needs the admin key, which only the workstation holds
+  # (monthly task, see docs/backup.md). The check only reads; the lock files it
+  # creates are new files, which append-only allows.
   if [ "$(date +%d)" = 01 ]; then
     restic "" check --read-data-subset=2%
   fi
   ;;
-init) restic "" init ;;
-"") sed -n '2,15p' "$0"; exit 2 ;;
+"") sed -n '2,17p' "$0"; exit 2 ;;
 *)
   mkdir -p "$RESTORE"
   if [ "$1" = restore ]; then
