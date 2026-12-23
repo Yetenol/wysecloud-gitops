@@ -2,7 +2,7 @@
 
 **Goal**: the nightly btrfs snapshots in `@snapshots` reach a Hetzner Storage Box offsite, the server holds no credential that can delete them, and restores are tested regularly. Failure alerting is out of scope for this rollout — deferred to a future server monitoring and security audit system (see [Deferred: failure alerts](#deferred-failure-alerts)).
 
-**Current state**: [`wysecloud-backup`](../usr/local/bin/wysecloud-backup) and [`wysecloud-offsite`](../usr/local/bin/wysecloud-offsite) exist and are wired (`wysecloud-backup.timer` at 03:00 → `OnSuccess=wysecloud-offsite.service`). Since PR 2 the offsite script uses restic's **rclone backend** over SSH with an append-only key: the forced command in the box's `authorized_keys` (`rclone serve restic --stdio --append-only …`) replaces the arguments restic sends, so the server can add and read backups but never delete, and `init` and pruning run from the workstation. The offsite leg is **live**: `offsite.env`, both credentials and the repository exist, acceptance passed on 2026-12-23 (deletes denied with 403), and the **first full upload is running** (started 2026-12-23, ~611 GB, 30+ h — the snapshot appears only when it finishes; progress = `journalctl -u wysecloud-offsite` plus the box's fill level). Execution status: see [Rollout status](#rollout-status) — PR 1 and PR 2 are executed; **PR 3** (Backrest) is implemented and its storage access verified, merge and manual steps next, then PR 4.
+**Current state**: [`wysecloud-backup`](../usr/local/bin/wysecloud-backup) and [`wysecloud-offsite`](../usr/local/bin/wysecloud-offsite) exist and are wired (`wysecloud-backup.timer` at 03:00 → `OnSuccess=wysecloud-offsite.service`). Since PR 2 the offsite script uses restic's **rclone backend** over SSH with an append-only key: the forced command in the box's `authorized_keys` (`rclone serve restic --stdio --append-only …`) replaces the arguments restic sends, so the server can add and read backups but never delete, and `init` and pruning run from the workstation. The offsite leg is **live**: `offsite.env`, both credentials and the repository exist, acceptance passed on 2026-12-23 (deletes denied with 403), and the **first full upload is running** (started 2026-12-23, ~611 GB, 30+ h — the snapshot appears only when it finishes; progress = `journalctl -u wysecloud-offsite` plus the box's fill level). Execution status: see [Rollout status](#rollout-status) — PR 1–3 are executed; next is **PR 4** (monthly restore drill).
 
 The rollout below is a stack of small PRs. Each one is mergeable on its own; the manual steps between them are run on the server or workstation and never put secrets in the repo.
 
@@ -13,25 +13,34 @@ Dated snapshot of what has actually been executed — update it as PRs land. All
 username/hostname, which live in the Hetzner Console and the password manager
 (never committed: the repo is public).
 
-- **2026-12-23 — PR 3 implemented, storage access verified** (repo changes on
-  branch `pr3-backrest`, not yet merged). Read-only sub-account created in the
-  Console (base directory `wysecloud`, read-only; username and credentials in
-  the password manager). Sub-account SSH key generated on the workstation
+- **2026-12-23 — PR 3 executed** (repo changes merged as PR #33, bring-up
+  fixes #34 and #35). Read-only sub-account created in the Console (base
+  directory `wysecloud`, read-only; username and credentials in the password
+  manager). Sub-account SSH key generated on the workstation
   (`~/.ssh/id_ed25519_storagebox_readonly`), public key installed on the box at
   `wysecloud/.ssh/authorized_keys` (OpenSSH + RFC 4716 forms, via the admin
-  key). Verified: key auth on port 22, the sub-account is chrooted to the
-  repository root, writes are denied over SFTP; `restic 0.20.0 --no-lock
+  key). Verified before merge: key auth on port 22, the sub-account is chrooted
+  to the repository root, writes are denied over SFTP; `restic 0.20.0 --no-lock
   snapshots` through the sub-account listed `bd6f7367`; a Backrest 1.15.1
   container running the exact `etc/backrest/config.json` answered
-  `ListSnapshots` with that snapshot (config parsing, `${…}` secret expansion,
-  flag parsing, guid pinning all proven). Created
-  `/etc/wysecloud/backrest-known_hosts` on the server (the box's port 22 host
-  key, RSA fingerprint `SHA256:EMlfI8GsRIfpVkoW1H2u0zYVpFGKkIMKHFZIRkf2ioI`,
-  matching Hetzner's published list; port 22 offers only RSA, the same key as
-  port 23). Open items after merge: write `/etc/wysecloud/backrest.env`, pipe
-  the private key to `@backrest/secrets/id_ed25519`, type the Backrest restic
-  password into `@backrest/secrets/restic-password`, start `backrest` +
-  `oauth2-proxy`, browser acceptance on https://restore.yetenol.de.
+  `ListSnapshots` with that snapshot. `/etc/wysecloud/backrest-known_hosts`
+  created on the server (port 22 host key, RSA fingerprint
+  `SHA256:EMlfI8GsRIfpVkoW1H2u0zYVpFGKkIMKHFZIRkf2ioI`, matching Hetzner's
+  published list; port 22 offers only RSA, the same key as port 23). After
+  merge: private key piped to `@backrest/secrets/id_ed25519`,
+  `/etc/wysecloud/backrest.env` written with the verified URI, Backrest restic
+  password typed into `@backrest/secrets/restic-password`, both units started.
+  Bring-up fixes: #34 (oauth2-proxy names env vars after its cfg tags, so
+  slice flags are plural; cookie secret must be URL-safe base64; X-Forwarded-*
+  trust scoped to the proxy subnets) and #35 (`EMAILS_VERIFIED=true` so new
+  users default to verified — oauth2-proxy refuses unverified ID tokens, and
+  existing users need a one-time "Email verified" flip, done for the admin via
+  the admin API). **Browser acceptance passed**: Pocket ID sign-in lands in
+  Backrest on https://restore.yetenol.de (oauth2-proxy log shows authenticated
+  requests reaching the Backrest API with 200). Open items: delete partial
+  snapshot `bd6f7367` after the first full snapshot completes (workstation,
+  admin password); monthly prune calendar entry; first full upload still
+  running.
 - **2026-12-23 — PR 2 executed** (repo changes merged as PR #32). Admin key =
   the existing `anton@pc` workstation key (decision taken; no dedicated
   `id_ed25519_storagebox_admin` created). Append-only key generated on the
