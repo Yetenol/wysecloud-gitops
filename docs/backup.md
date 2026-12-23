@@ -2,7 +2,7 @@
 
 **Goal**: the nightly btrfs snapshots in `@snapshots` reach a Hetzner Storage Box offsite, the server holds no credential that can delete them, and restores are tested regularly. Failure alerting is out of scope for this rollout — deferred to a future server monitoring and security audit system (see [Deferred: failure alerts](#deferred-failure-alerts)).
 
-**Current state**: [`wysecloud-backup`](../usr/local/bin/wysecloud-backup) and [`wysecloud-offsite`](../usr/local/bin/wysecloud-offsite) exist and are wired (`wysecloud-backup.timer` at 03:00 → `OnSuccess=wysecloud-offsite.service`). Since PR 2 the offsite script uses restic's **rclone backend** over SSH with an append-only key: the forced command in the box's `authorized_keys` (`rclone serve restic --stdio --append-only …`) replaces the arguments restic sends, so the server can add and read backups but never delete, and `init` and pruning run from the workstation. The offsite leg is **dormant**: `wysecloud-offsite.service` has `ConditionPathExists=/etc/wysecloud/offsite.env`, and that file, the credentials and the restic repository do not exist yet. Execution status: see [Rollout status](#rollout-status) — PR 1 is done and cleaned up, PR 2's repo changes are merged, the next step is its manual steps (keys, repository, first full upload).
+**Current state**: [`wysecloud-backup`](../usr/local/bin/wysecloud-backup) and [`wysecloud-offsite`](../usr/local/bin/wysecloud-offsite) exist and are wired (`wysecloud-backup.timer` at 03:00 → `OnSuccess=wysecloud-offsite.service`). Since PR 2 the offsite script uses restic's **rclone backend** over SSH with an append-only key: the forced command in the box's `authorized_keys` (`rclone serve restic --stdio --append-only …`) replaces the arguments restic sends, so the server can add and read backups but never delete, and `init` and pruning run from the workstation. The offsite leg is **live**: `offsite.env`, both credentials and the repository exist, acceptance passed on 2026-12-23 (deletes denied with 403), and the **first full upload is running** (started 2026-12-23, ~611 GB, 30+ h — the snapshot appears only when it finishes; progress = `journalctl -u wysecloud-offsite` plus the box's fill level). Execution status: see [Rollout status](#rollout-status) — PR 1 and PR 2 are executed; **PR 3** (Backrest) is implemented and its storage access verified, merge and manual steps next, then PR 4.
 
 The rollout below is a stack of small PRs. Each one is mergeable on its own; the manual steps between them are run on the server or workstation and never put secrets in the repo.
 
@@ -13,6 +13,46 @@ Dated snapshot of what has actually been executed — update it as PRs land. All
 username/hostname, which live in the Hetzner Console and the password manager
 (never committed: the repo is public).
 
+- **2026-12-23 — PR 3 implemented, storage access verified** (repo changes on
+  branch `pr3-backrest`, not yet merged). Read-only sub-account created in the
+  Console (base directory `wysecloud`, read-only; username and credentials in
+  the password manager). Sub-account SSH key generated on the workstation
+  (`~/.ssh/id_ed25519_storagebox_readonly`), public key installed on the box at
+  `wysecloud/.ssh/authorized_keys` (OpenSSH + RFC 4716 forms, via the admin
+  key). Verified: key auth on port 22, the sub-account is chrooted to the
+  repository root, writes are denied over SFTP; `restic 0.20.0 --no-lock
+  snapshots` through the sub-account listed `bd6f7367`; a Backrest 1.15.1
+  container running the exact `etc/backrest/config.json` answered
+  `ListSnapshots` with that snapshot (config parsing, `${…}` secret expansion,
+  flag parsing, guid pinning all proven). Created
+  `/etc/wysecloud/backrest-known_hosts` on the server (the box's port 22 host
+  key, RSA fingerprint `SHA256:EMlfI8GsRIfpVkoW1H2u0zYVpFGKkIMKHFZIRkf2ioI`,
+  matching Hetzner's published list; port 22 offers only RSA, the same key as
+  port 23). Open items after merge: write `/etc/wysecloud/backrest.env`, pipe
+  the private key to `@backrest/secrets/id_ed25519`, type the Backrest restic
+  password into `@backrest/secrets/restic-password`, start `backrest` +
+  `oauth2-proxy`, browser acceptance on https://restore.yetenol.de.
+- **2026-12-23 — PR 2 executed** (repo changes merged as PR #32). Admin key =
+  the existing `anton@pc` workstation key (decision taken; no dedicated
+  `id_ed25519_storagebox_admin` created). Append-only key generated on the
+  workstation, installed on the box with
+  `command="rclone serve restic --stdio --append-only wysecloud",restrict`.
+  Repository initialized from the workstation (restic 0.20.0) with three keys
+  (admin, server, Backrest) — all in the password manager. Both server
+  credentials created: `wysecloud-restic-password` via `systemd-ask-password`
+  on the server, `wysecloud-offsite-ssh-key` piped over ssh stdin
+  (fingerprint-verified `SHA256:dhnrEFPGPNk4DQj/T4swpnPy0F/JXS56ssQ4essPDLY`).
+  `offsite.env` restored (no `OFFSITE_PATH`). Acceptance passed:
+  `backup --only pocket-id` saved snapshot `bd6f7367` (tag `partial`),
+  `forget latest` denied with 403 (append-only proven; port 23 honors
+  `command=`), no shell/SFTP with the append-only key. **First full upload
+  started 2026-12-23 ~15:12 server time, still running** (~611 GB, 30+ h;
+  box at 6.4 MB used before start — fill level is the progress metric; the
+  03:00 nightly will collide with it via the restic lock, harmless journal
+  noise until it finishes). Open items: delete partial snapshot `bd6f7367`
+  after the first full snapshot completes (workstation, admin password);
+  monthly prune calendar entry (outside 03:00–09:00); **read-only sub-account
+  for Backrest not yet created in the Console** (PR 3 precondition).
 - **2026-12-23 — PR 1 executed and cleaned up** (merged as PR #30). Smoke test
   passed: repository `init`, `backup --only pocket-id` (snapshot tagged
   `partial`), `snapshots`/`ls latest` listed it, and `restore latest
@@ -25,19 +65,17 @@ username/hostname, which live in the Hetzner Console and the password manager
   the server still holds the box's host keys, verified against Hetzner's
   published fingerprints; PR 2 reuses it.
 - **Box**: BX11 with SSH support (port 23) and daily automatic snapshots
-  enabled in the Console. The workstation key `anton@pc` is currently in the
-  box's `authorized_keys` (OpenSSH and RFC 4716 forms) — at PR 2, decide
-  whether it becomes the admin key or is replaced by the dedicated
-  `id_ed25519_storagebox_admin`.
+  enabled in the Console. The workstation key `anton@pc` is the **admin key**
+  (decision taken at PR 2; no dedicated `id_ed25519_storagebox_admin` was
+  created) — in `authorized_keys` in OpenSSH and RFC 4716 forms, alongside
+  the append-only key's forced-command line.
 - **Server**: no TPM2, so the credstore uses the
   `/var/lib/systemd/credential.secret` fallback. No `@kyoo` subvolume exists.
 - **Size**: ~611 GB to back up, `@opencloud` 610 GB of it. The BX11 (1 TB)
   fits with ~390 GB headroom but sits below the 1.5–2× rule of thumb — watch
   the fill level at the monthly prune.
-- **In flight**: PR `offsite-restore-xattr` (not yet merged) — restores skip
-  `security.*` xattrs, fixing restic's non-zero exit on SELinux labels, plus
-  the sizing paragraph update. Until it lands, `main`'s script still exits
-  non-zero on every restore.
+- **Landed**: PR `offsite-restore-xattr` merged as PR #31 — restores skip
+  `security.*` xattrs, fixing restic's non-zero exit on SELinux labels.
 
 ## Layers of protection
 
@@ -51,12 +89,12 @@ username/hostname, which live in the Hetzner Console and the password manager
 |---|---|---|
 | Hetzner account login (+ 2FA) | password manager | everything, incl. deleting Storage Box snapshots |
 | Storage Box password | password manager, offline | read/write/delete all files (SFTP/WebDAV/SMB); not the ZFS snapshots |
-| Admin SSH key | workstation only, never on the server | full SFTP on port 23: `init`, `forget --prune`, deleting files |
+| Admin SSH key (the `anton@pc` workstation key) | workstation only, never on the server | full SFTP on port 23: `init`, `forget --prune`, deleting files |
 | Admin restic password (from `init`) | password manager | decrypt and manage the repository |
 | Append-only SSH key | server, `/etc/credstore.encrypted/wysecloud-offsite-ssh-key` | only `rclone serve restic --append-only`: add and read backups, no delete, no SFTP |
 | Server restic password (`restic key add`) | server, `/etc/credstore.encrypted/wysecloud-restic-password`; also password manager | decrypt the repository; revocable with `restic key remove` |
-| Read-only sub-account (base dir `wysecloud`) | Hetzner Console; credentials in password manager and Backrest config | read-only access to its own directory only: no uploads, no deletes |
-| Backrest restic password (`restic key add`, PR 2) | password manager, Backrest config on the server | decrypt and read the repository through the sub-account; revocable with `restic key remove` |
+| Read-only sub-account (base dir `wysecloud`) | Hetzner Console; credentials in password manager; SSH key in `@backrest/secrets/id_ed25519` on the server | read-only access to its own directory only: no uploads, no deletes |
+| Backrest restic password (`restic key add`, PR 2) | password manager; `@backrest/secrets/restic-password` on the server | decrypt and read the repository through the sub-account; revocable with `restic key remove` |
 | Smoke-test key (PR 1 only) | server, temporarily | full SFTP; removed from the box after the smoke test |
 
 A compromised server can still **read** the backups (it needs a restic key to write them) — append-only protects against deletion, not disclosure.
@@ -104,9 +142,11 @@ Host storagebox
   HostName uXXXXX.your-storagebox.de
   User uXXXXX
   Port 23
-  IdentityFile ~/.ssh/id_ed25519_storagebox_admin
+  IdentityFile ~/.ssh/id_ed25519_storagebox_admin  # admin key — currently the anton@pc workstation key; point this at its file
   IdentitiesOnly yes
 ```
+
+**Workstation restic**: portable binary at `~/Tools/restic/restic.exe` (v0.20.0, same as the server image, checksum-verified against the release's SHA256SUMS), not on PATH — use the full path in the commands below or add the folder to PATH.
 
 Port 23 matters: port 22 is SFTP-only and expects keys in RFC 4716 format, port 23 takes OpenSSH format (single line, file ending in a newline).
 
@@ -216,7 +256,7 @@ Manual steps after merge:
    sudo wysecloud-offsite forget latest              # must FAIL (append-only)
    ```
 
-   and on the workstation, that the key cannot open a shell or SFTP session: `sftp -P 23 -i <append-only key> uXXXXX@uXXXXX.your-storagebox.de` must fail. Hetzner documents restic via rclone over SSH, but not that port 23 honors `command=` in `authorized_keys`; if any check here fails, stop and keep relying on the Storage Box snapshots until it is solved.
+   and on the workstation, that the key cannot open a shell or SFTP session: `sftp -P 23 -i <append-only key> uXXXXX@uXXXXX.your-storagebox.de` must fail. Hetzner documents restic via rclone over SSH but not that port 23 honors `command=` in `authorized_keys` — **verified on 2026-12-23: it does** (deletes denied with 403, no shell/SFTP). If any check here ever fails (e.g. after a reinstall), stop and keep relying on the Storage Box snapshots until it is solved.
 
 5. Start the full upload: `sudo systemctl start wysecloud-offsite.service` (or wait for 03:00). The first upload takes 30+ hours — the unit has `TimeoutStartSec=infinity` for that reason; watch `journalctl -u wysecloud-offsite -f`. PR 3 (Backrest) can be rolled out while the upload runs: restic writes the snapshot file last, so the first snapshot appears in Backrest only when the upload completes — the journal is the live progress view.
 
@@ -240,11 +280,101 @@ Caveats: append-only does not stop an attacker from *filling* the box (step 3, a
 
 ## PR 3 — Browser access on restore.yetenol.de (Backrest)
 
-*Stacked on PR 2. Can be rolled out while the first full upload is still running — the repository, the read-only sub-account and the Backrest restic key already exist from PR 2 step 2. The first snapshot appears when the upload completes; from the second night on, each nightly snapshot shows up as it finishes.*
+*Stacked on PR 2. Can be rolled out while the first full upload is still running — the repository and the Backrest restic key already exist from PR 2 step 2. The first snapshot appears when the upload completes; from the second night on, each nightly snapshot shows up as it finishes.*
 
 Backrest (no backup plans, read-only use) behind oauth2-proxy in reverse-proxy mode, with a Pocket ID client `restore` (`allowedGroups: ["admins"]`) declared in `etc/pocket-id/clients/` — the pattern from [identity-provider.md](identity-provider.md).
 
-Storage access through the **read-only sub-account** from PR 2 step 2, whose base directory is `wysecloud`, not the append-only write key: a sub-account only sees its own directory, and read-only means no uploads or deletes. Restic cannot create lock files on read-only storage, so the repository needs `--no-lock` in Backrest's flags — Backrest's documentation lists `--no-lock` as a standard per-repo optional flag, so it can pass it. It uses its own restic key (created in PR 2 step 2), so it can be revoked separately.
+Repo changes:
+
+- `etc/backrest/config.json`: Backrest's **declarative external config**
+  (`BACKREST_EXTERNAL_CONFIG`). In this mode the file is read-only truth: the
+  UI and API refuse config changes, only operational actions (browse
+  snapshots, restore files) stay enabled, and a SIGHUP reloads it. The repo
+  entry pins the repository `guid` (from `restic cat config`), so a later URI
+  change does not trip Backrest's fail-fast URI check. Secrets stay out of the
+  file via Backrest's secret expansion: `"uri": "${BACKREST_REPO_URI}"` (from
+  `/etc/wysecloud/backrest.env`) and `"password":
+  "${file:/secrets/restic-password}"`. No `plans` are declared, so nothing
+  runs on a schedule.
+- `etc/containers/systemd/backrest.container`: the Backrest quadlet
+  (`ghcr.io/garethgeorge/backrest:v1`, restic from the image at
+  `/bin/restic`). Dormant until `/etc/wysecloud/backrest.env` exists
+  (`ConditionPathExists`), like `wysecloud-offsite` until `offsite.env`.
+  Mutable state in `@backrest/data`, restic cache in `@backrest-cache` (not
+  backed up), hand-written secrets mounted from `@backrest/secrets`.
+- `etc/containers/systemd/oauth2-proxy.container`: oauth2-proxy
+  (`quay.io/oauth2-proxy/oauth2-proxy:v7.15.6`, pinned — quay.io has no
+  floating major tag) in reverse-proxy mode in front of Backrest, OIDC
+  against `https://auth.yetenol.de`, client `restore`, PKCE S256. The image
+  has no shell, hence no healthcheck. Cookie secret generated by
+  `wysecloud-setup` into `@backrest/secrets/oauth2-proxy.env`; client secret
+  written by `wysecloud-pocket-id-apply` into
+  `@pocket-id/secrets/clients/restore.env`.
+- `etc/traefik/dynamic/restore.yml`: `restore.yetenol.de` → oauth2-proxy:4180.
+- `etc/pocket-id/clients/restore.json`: confidential client with PKCE,
+  callback `https://restore.yetenol.de/oauth2/callback`,
+  `allowedGroups: ["admins"]`.
+- `usr/local/lib/wysecloud/setup/backrest`: creates `@backrest`,
+  `@backrest-cache`, `secrets/` (mode 0700) and the oauth2-proxy cookie
+  secret.
+- `etc/wysecloud/backrest.env.example`: documents `BACKREST_REPO_URI`.
+
+Storage access through the **read-only sub-account** (base directory
+`wysecloud`, read-only in the Console), not the append-only write key: a
+sub-account only sees its own directory — chrooted, its `/` is the repository
+root — and read-only means no uploads or deletes. Restic cannot create lock
+files on read-only storage, so the repo entry carries `--no-lock` plus
+`-o sftp.args=…` (key, known_hosts, BatchMode) in Backrest's `flags`. It uses
+its own restic key (created in PR 2 step 2), so it can be revoked separately.
+The sub-account's `authorized_keys` lives at `wysecloud/.ssh/authorized_keys`
+on the box — inside the repository root; restic tolerates unknown root
+entries (`check` passes, verified with restic 0.20.0), and port 22 takes the
+key in RFC 4716 form (port 23 would take OpenSSH form; both are installed).
+
+Manual steps after merge:
+
+1. **Workstation → server**: pipe the sub-account's private key into place
+   (generated on the workstation as `~/.ssh/id_ed25519_storagebox_readonly`;
+   the public key is already on the box):
+
+   ```sh
+   ssh wysecloud 'sudo install -m 600 /dev/stdin /var/mnt/data/@backrest/secrets/id_ed25519' \
+     < ~/.ssh/id_ed25519_storagebox_readonly
+   ```
+
+2. **Server**: write `/etc/wysecloud/backrest.env` from the example (mode
+   0644, like `offsite.env`) with the verified URI — real values in the
+   password manager, never in the repo:
+
+   ```
+   BACKREST_REPO_URI=sftp:uXXXXX-subY@uXXXXX.your-storagebox.de:/
+   ```
+
+3. **Server, typed by hand**: the Backrest restic password from the password
+   manager:
+
+   ```sh
+   sudo systemd-ask-password -n 'Backrest restic password:' \
+     | sudo install -m 600 /dev/stdin /var/mnt/data/@backrest/secrets/restic-password
+   ```
+
+4. **Server**: `sudo systemctl start backrest.service oauth2-proxy.service`.
+
+5. **Acceptance**: open `https://restore.yetenol.de` — it redirects to Pocket
+   ID; sign in with the passkey of a user in `admins`. Backrest shows the
+   repository and its snapshots (the list grows as uploads finish), and offers
+   no config editing (external config mode). A user not in `admins` is refused
+   by Pocket ID.
+
+Verified while implementing (2026-12-23, before merge): sub-account key auth
+on port 22, chroot to the repository root, writes denied over SFTP; `restic
+0.20.0 --no-lock snapshots` through the sub-account listed snapshot
+`bd6f7367`; a Backrest 1.15.1 container running the exact
+`etc/backrest/config.json` answered `ListSnapshots` with that snapshot.
+`/etc/wysecloud/backrest-known_hosts` on the server holds the box's port 22
+host key (RSA, fingerprint `SHA256:EMlfI8GsRIfpVkoW1H2u0zYVpFGKkIMKHFZIRkf2ioI`,
+matching Hetzner's published list; port 22 offers only RSA, the same key as
+port 23).
 
 Caveat: Pocket ID runs on this server, so in a server-loss disaster `auth.yetenol.de` is down too and this UI is unreachable. Disaster recovery goes through the workstation with the admin key regardless; this PR is convenience only.
 

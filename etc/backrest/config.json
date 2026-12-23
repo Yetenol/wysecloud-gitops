@@ -1,0 +1,16 @@
+{
+  "instance": "wysecloud",
+  "auth": { "disabled": true },
+  "repos": [
+    {
+      "id": "wysecloud-offsite",
+      "guid": "e25bfbcbc8eefb7258f9f9828fd8d5efaa596b29529fa2e6aa7719eca81500fc",
+      "uri": "${BACKREST_REPO_URI}",
+      "password": "${file:/secrets/restic-password}",
+      "flags": [
+        "--no-lock",
+        "-o 'sftp.args=-F /dev/null -i /secrets/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/known_hosts -o StrictHostKeyChecking=yes'"
+      ]
+    }
+  ]
+}

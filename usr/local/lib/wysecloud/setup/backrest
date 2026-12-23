@@ -1,0 +1,27 @@
+# shellcheck shell=bash
+# Sourced by wysecloud-setup (helpers and $SV are defined there).
+#   @backrest/              snapshotted and backed up
+#     data/                 Backrest's mutable state (runtime config.json with
+#                           externalConfigState); the declarative read-only
+#                           config is /etc/backrest/config.json from the repo
+#                           (etc/backrest/config.json)
+#     secrets/              written by hand (docs/backup.md, PR 3), mode 0600:
+#                           restic-password  the Backrest restic key, from the
+#                                           password manager
+#                           id_ed25519       the read-only Storage Box
+#                                           sub-account's SSH key
+#                           oauth2-proxy.env cookie secret, generated here
+#   @backrest-cache/        not backed up: restic cache
+# The Pocket ID client secret is in @pocket-id/secrets/clients/restore.env.
+# /etc/wysecloud/backrest.env (BACKREST_REPO_URI) and
+# /etc/wysecloud/backrest-known_hosts stay manual, like offsite.env.
+subvol "$SV"
+subvol "$DATA/@backrest-cache"
+install -d -m 0700 "$SV/secrets"
+mkdir -p "$SV/data" "$DATA/@backrest-cache"
+
+# oauth2-proxy's cookie secret: with a changing one every restart signs out
+# everyone. Generated once; to rotate it, empty the variable and rerun.
+if missing "$SV/secrets/oauth2-proxy.env"; then
+  write "$SV/secrets/oauth2-proxy.env" "OAUTH2_PROXY_COOKIE_SECRET=$(openssl rand -base64 32)"
+fi

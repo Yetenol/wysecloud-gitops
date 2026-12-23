@@ -1,0 +1,57 @@
+[Unit]
+Description=Backrest restic web UI, read-only browse/restore (https://restore.yetenol.de via oauth2-proxy)
+RequiresMountsFor=/var/mnt/data
+# Creates @backrest, @backrest-cache and the oauth2-proxy cookie secret:
+# /usr/local/lib/wysecloud/setup/backrest
+Requires=wysecloud-setup@backrest.service
+After=wysecloud-setup@backrest.service
+# Dormant until the manual config exists (docs/backup.md, PR 3):
+# /etc/wysecloud/backrest.env (BACKREST_REPO_URI) plus the hand-written
+# secrets in @backrest/secrets (restic-password, id_ed25519)
+ConditionPathExists=/etc/wysecloud/backrest.env
+
+[Container]
+Image=ghcr.io/garethgeorge/backrest:v1
+ContainerName=backrest
+Network=proxy.network
+# Declarative, read-only config from the repo (etc/backrest/config.json).
+# In this external-config mode Backrest refuses UI/API config changes; only
+# operational actions (browse snapshots, restore files) stay enabled. Its own
+# mutable state (runtime config.json with externalConfigState) lives in
+# @backrest/data. No plans are declared: nothing runs on a schedule.
+Environment=BACKREST_DATA=/data
+Environment=BACKREST_CONFIG=/data/config.json
+Environment=BACKREST_EXTERNAL_CONFIG=/etc/backrest/config.json
+# The image ships restic at /bin/restic; use it instead of downloading one
+Environment=BACKREST_RESTIC_COMMAND=/bin/restic
+Environment=BACKREST_PORT=0.0.0.0:9898
+Environment=XDG_CACHE_HOME=/cache
+Environment=TZ=Europe/Berlin
+# BACKREST_REPO_URI: full restic URI through the read-only Storage Box
+# sub-account, written by hand (etc/wysecloud/backrest.env.example)
+EnvironmentFile=/etc/wysecloud/backrest.env
+# The declarative config. A change to it restarts this service (the sync
+# greps the quadlets for the changed file's path).
+Volume=/etc/backrest/config.json:/etc/backrest/config.json:ro,z
+# Hand-written secrets (mode 0600): the Backrest restic password and the
+# read-only sub-account's SSH key
+Volume=/var/mnt/data/@backrest/secrets:/secrets:ro,z
+# The box's port 22 host key, verified against Hetzner's published
+# fingerprints (manual file, like offsite-known_hosts)
+Volume=/etc/wysecloud/backrest-known_hosts:/known_hosts:ro,z
+Volume=/var/mnt/data/@backrest/data:/data:Z
+# restic cache, in a subvolume that is not backed up
+Volume=/var/mnt/data/@backrest-cache:/cache:Z
+HealthCmd=curl -sf -o /dev/null http://127.0.0.1:9898/
+HealthInterval=30s
+HealthStartupCmd=curl -sf -o /dev/null http://127.0.0.1:9898/
+HealthStartupInterval=2s
+Notify=healthy
+AutoUpdate=registry
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target
