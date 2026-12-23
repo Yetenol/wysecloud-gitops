@@ -2,9 +2,42 @@
 
 **Goal**: the nightly btrfs snapshots in `@snapshots` reach a Hetzner Storage Box offsite, the server holds no credential that can delete them, and restores are tested regularly. Failure alerting is out of scope for this rollout — deferred to a future server monitoring and security audit system (see [Deferred: failure alerts](#deferred-failure-alerts)).
 
-**Current state**: [`wysecloud-backup`](../usr/local/bin/wysecloud-backup) and [`wysecloud-offsite`](../usr/local/bin/wysecloud-offsite) exist and are wired (`wysecloud-backup.timer` at 03:00 → `OnSuccess=wysecloud-offsite.service`). The offsite leg is **dormant**: `wysecloud-offsite.service` has `ConditionPathExists=/etc/wysecloud/offsite.env`, and that file, the credentials and the restic repository do not exist yet.
+**Current state**: [`wysecloud-backup`](../usr/local/bin/wysecloud-backup) and [`wysecloud-offsite`](../usr/local/bin/wysecloud-offsite) exist and are wired (`wysecloud-backup.timer` at 03:00 → `OnSuccess=wysecloud-offsite.service`). Since PR 2 the offsite script uses restic's **rclone backend** over SSH with an append-only key: the forced command in the box's `authorized_keys` (`rclone serve restic --stdio --append-only …`) replaces the arguments restic sends, so the server can add and read backups but never delete, and `init` and pruning run from the workstation. The offsite leg is **dormant**: `wysecloud-offsite.service` has `ConditionPathExists=/etc/wysecloud/offsite.env`, and that file, the credentials and the restic repository do not exist yet. Execution status: see [Rollout status](#rollout-status) — PR 1 is done and cleaned up, PR 2's repo changes are merged, the next step is its manual steps (keys, repository, first full upload).
 
 The rollout below is a stack of small PRs. Each one is mergeable on its own; the manual steps between them are run on the server or workstation and never put secrets in the repo.
+
+## Rollout status
+
+Dated snapshot of what has actually been executed — update it as PRs land. All
+`uXXXXX` placeholders in this document refer to the real Storage Box
+username/hostname, which live in the Hetzner Console and the password manager
+(never committed: the repo is public).
+
+- **2026-12-23 — PR 1 executed and cleaned up** (merged as PR #30). Smoke test
+  passed: repository `init`, `backup --only pocket-id` (snapshot tagged
+  `partial`), `snapshots`/`ls latest` listed it, and `restore latest
+  --target /restore` produced a byte-identical copy (`diff -r` clean against
+  the local `@snapshots` snapshot). Cleanup verified: scratch repository
+  deleted on the box, throwaway key removed from `authorized_keys` (auth
+  fails now), `offsite.env` removed, smoke credentials deleted from the
+  server credstore and the workstation. The offsite service is dormant
+  again — **the next step is PR 2**. `/etc/wysecloud/offsite-known_hosts` on
+  the server still holds the box's host keys, verified against Hetzner's
+  published fingerprints; PR 2 reuses it.
+- **Box**: BX11 with SSH support (port 23) and daily automatic snapshots
+  enabled in the Console. The workstation key `anton@pc` is currently in the
+  box's `authorized_keys` (OpenSSH and RFC 4716 forms) — at PR 2, decide
+  whether it becomes the admin key or is replaced by the dedicated
+  `id_ed25519_storagebox_admin`.
+- **Server**: no TPM2, so the credstore uses the
+  `/var/lib/systemd/credential.secret` fallback. No `@kyoo` subvolume exists.
+- **Size**: ~611 GB to back up, `@opencloud` 610 GB of it. The BX11 (1 TB)
+  fits with ~390 GB headroom but sits below the 1.5–2× rule of thumb — watch
+  the fill level at the monthly prune.
+- **In flight**: PR `offsite-restore-xattr` (not yet merged) — restores skip
+  `security.*` xattrs, fixing restic's non-zero exit on SELinux labels, plus
+  the sizing paragraph update. Until it lands, `main`'s script still exits
+  non-zero on every restore.
 
 ## Layers of protection
 
@@ -140,7 +173,7 @@ Manual steps after merge (the "start small, verify I can view it" gate). The smo
 
 Repo changes:
 
-- Switch `wysecloud-offsite` from the `sftp:` backend to restic's **rclone backend**: `RESTIC_REPOSITORY=rclone:` with `-o rclone.program="ssh -F /dev/null -p $OFFSITE_PORT -i /creds/wysecloud-offsite-ssh-key -o UserKnownHostsFile=/known_hosts -o StrictHostKeyChecking=yes $OFFSITE_USER@$OFFSITE_HOST"`. The forced command on the box replaces whatever arguments restic sends, so the repository path lives in `authorized_keys`, not in `offsite.env`.
+- Switch `wysecloud-offsite` from the `sftp:` backend to restic's **rclone backend**: `RESTIC_REPOSITORY=rclone:` with `-o rclone.program="ssh -F /dev/null -p $OFFSITE_PORT -i /creds/wysecloud-offsite-ssh-key -o UserKnownHostsFile=/known_hosts -o StrictHostKeyChecking=yes -o ServerAliveInterval=60 $OFFSITE_USER@$OFFSITE_HOST"`. The forced command on the box replaces whatever arguments restic sends, so the repository path lives in `authorized_keys`, not in `offsite.env`.
 - Remove `init` and the Sunday `forget --prune` from the on-server script: `forget` certainly fails with an append-only key (deletes are denied); `init` only creates new files and may not fail, but the repository is created from the workstation anyway, so the server never needs it. The prune becomes a workstation task (below). The monthly `check --read-data-subset=2%` stays: it only reads, and the lock files it creates are new files, which append-only allows.
 - Update `offsite.env.example` and this document for the two-key layout.
 

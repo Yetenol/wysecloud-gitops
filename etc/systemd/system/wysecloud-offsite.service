@@ -1,5 +1,5 @@
 [Unit]
-Description=Offsite backup of the newest snapshots (restic over SFTP)
+Description=Offsite backup of the newest snapshots (restic via rclone over SSH, append-only key)
 Documentation=file:/usr/local/bin/wysecloud-offsite
 # Started by wysecloud-backup.service on success; does nothing until configured.
 ConditionPathExists=/etc/wysecloud/offsite.env
