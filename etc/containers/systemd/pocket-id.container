@@ -19,6 +19,13 @@ Environment=TRUST_PROXY=true
 Environment=ALLOW_USER_SIGNUPS=disabled
 # No anonymous daily heartbeat to the Pocket ID project
 Environment=ANALYTICS_DISABLED=true
+# Users are admin-managed on a passkey-only IdP with no email verification
+# flow (EMAIL_VERIFICATION stays disabled), so an address the admin enters is
+# vouched for: assert it as verified in ID tokens. oauth2-proxy refuses ID
+# tokens whose email_verified claim is false. Existing users keep their
+# stored status — flip "Email verified" once per user in the admin UI
+# (Administration → Users → edit user).
+Environment=EMAILS_VERIFIED=true
 # Custom claims carry the roles for OpenCloud and Immich
 Environment='ENABLED_FEATURES=["customClaims"]'
 # Clients and groups come from etc/pocket-id/ (wysecloud-pocket-id-apply),
