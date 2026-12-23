@@ -21,7 +21,10 @@ install -d -m 0700 "$SV/secrets"
 mkdir -p "$SV/data" "$DATA/@backrest-cache"
 
 # oauth2-proxy's cookie secret: with a changing one every restart signs out
-# everyone. Generated once; to rotate it, empty the variable and rerun.
+# everyone. Generated once; to rotate it, delete the file and rerun. Must be
+# URL-safe base64 decoding to 16/24/32 bytes: oauth2-proxy decodes with
+# URLEncoding, so standard base64 (+//) fails to decode and is rejected
+# ("cookie_secret ... is 44 bytes").
 if missing "$SV/secrets/oauth2-proxy.env"; then
-  write "$SV/secrets/oauth2-proxy.env" "OAUTH2_PROXY_COOKIE_SECRET=$(openssl rand -base64 32)"
+  write "$SV/secrets/oauth2-proxy.env" "OAUTH2_PROXY_COOKIE_SECRET=$(openssl rand -base64 32 | tr '+/' '-_')"
 fi
