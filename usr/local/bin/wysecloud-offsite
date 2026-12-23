@@ -1,11 +1,15 @@
 #!/bin/bash
 # Offsite backup with restic over SFTP (Hetzner Storage Box), run after wysecloud-backup.
-#   wysecloud-offsite backup          back up the newest snapshots, those wysecloud-backup took;
-#                                     prunes on Sundays, checks 2% of the data on the 1st
+#   wysecloud-offsite backup [--only <subvolume>]...
+#                                     back up the newest snapshots, those wysecloud-backup took;
+#                                     --only (repeatable, name without the @) backs up just that
+#                                     subvolume, tagged partial so it never counts toward the
+#                                     --tag nightly retention; prunes on Sundays, checks 2% of
+#                                     the data on the 1st
 #   wysecloud-offsite init            create the repository (once)
 #   wysecloud-offsite <restic args>   anything else, e.g. snapshots, check, restore latest
 #                                     --target /restore (= /var/mnt/data/@restore)
-# Config: /etc/wysecloud/offsite.env (see offsite.env.example).
+# Config: /etc/wysecloud/offsite.env (see etc/wysecloud/offsite.env.example in the repo).
 # Secrets: systemd credentials wysecloud-restic-password and wysecloud-offsite-ssh-key in
 # /etc/credstore.encrypted (systemd-creds encrypt --with-key=host). Run from a shell, the
 # script re-executes itself through systemd-run so the credentials get decrypted.
@@ -48,28 +52,48 @@ restic() {
 
 case ${1:-} in
 backup)
+  shift
+  only=()
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --only)
+        [ $# -ge 2 ] || { echo "--only needs a subvolume name" >&2; exit 2; }
+        only+=("$2"); shift 2 ;;
+      *) echo "usage: wysecloud-offsite backup [--only <subvolume>]..." >&2; exit 2 ;;
+    esac
+  done
   # The snapshots of the newest day: wysecloud-backup decides which subvolumes
   # are backed up, and a removed service's old snapshots are left out
   day=$(find "$SNAP" -maxdepth 1 -name '@*.20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]' -printf '%f\n' \
     | sed 's/.*\.//' | sort | tail -1)
   [ -n "$day" ] || { echo "no snapshots in $SNAP" >&2; exit 1; }
+  for n in "${only[@]}"; do
+    [ -d "$SNAP/@$n.$day" ] || { echo "no snapshot of @$n from $day in $SNAP" >&2; exit 1; }
+  done
+  tag=nightly
+  if [ ${#only[@]} -gt 0 ]; then tag=partial; fi
   mounts=""
   for s in "$SNAP"/@*."$day"; do
     sv=${s##*/}; sv=${sv%."$day"}
+    if [ ${#only[@]} -gt 0 ]; then
+      keep=
+      for n in "${only[@]}"; do [ "$n" = "${sv#@}" ] && keep=1; done
+      [ -n "$keep" ] || continue
+    fi
     echo "backing up $s"
     # Stable paths, so restic finds yesterday's snapshot as parent and skips unchanged files.
     mounts+=" -v $s:/backup/${sv#@}:ro"
   done
-  restic "$mounts" backup --host wysecloud --tag nightly /backup
+  restic "$mounts" backup --host wysecloud --tag "$tag" /backup
   if [ "$(date +%u)" = 7 ]; then
-    restic "" forget --host wysecloud --keep-daily 7 --keep-weekly 5 --keep-monthly 12 --prune
+    restic "" forget --host wysecloud --tag nightly --keep-daily 7 --keep-weekly 5 --keep-monthly 12 --prune
   fi
   if [ "$(date +%d)" = 01 ]; then
     restic "" check --read-data-subset=2%
   fi
   ;;
 init) restic "" init ;;
-"") sed -n '2,11p' "$0"; exit 2 ;;
+"") sed -n '2,15p' "$0"; exit 2 ;;
 *)
   mkdir -p "$RESTORE"
   restic "-v $RESTORE:/restore" "$@"

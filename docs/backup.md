@@ -1,0 +1,259 @@
+# Backup
+
+**Goal**: the nightly btrfs snapshots in `@snapshots` reach a Hetzner Storage Box offsite, the server holds no credential that can delete them, and restores are tested regularly. Failure alerting is out of scope for this rollout — deferred to a future server monitoring and security audit system (see [Deferred: failure alerts](#deferred-failure-alerts)).
+
+**Current state**: [`wysecloud-backup`](../usr/local/bin/wysecloud-backup) and [`wysecloud-offsite`](../usr/local/bin/wysecloud-offsite) exist and are wired (`wysecloud-backup.timer` at 03:00 → `OnSuccess=wysecloud-offsite.service`). The offsite leg is **dormant**: `wysecloud-offsite.service` has `ConditionPathExists=/etc/wysecloud/offsite.env`, and that file, the credentials and the restic repository do not exist yet.
+
+The rollout below is a stack of small PRs. Each one is mergeable on its own; the manual steps between them are run on the server or workstation and never put secrets in the repo.
+
+## Layers of protection
+
+- **Local btrfs snapshots** (`@snapshots`): accidental deletion, bad upgrades. Gone with the data disk.
+- **Restic repository on the Storage Box**: loss of the data disk or the server. The server writes through an **append-only** key (PR 2); deleting and pruning needs the admin key, which only the workstation holds.
+- **Storage Box snapshots** (taken by Hetzner): a read-only `/home/.zfs/snapshot` (the path on port 23; port 22 uses `/.zfs/snapshot`) that no SSH/SFTP key and not even the box password can delete — only the Hetzner Console can. Covers what append-only cannot: a restic/rclone bug, a careless prune from the workstation, or a wiped box. They are **not full backups** — Hetzner tracks only changed files, and a restore rolls back the *same* box — so they die with the box or the Hetzner account: they protect against logical damage on the box, not loss of the account.
+
+## Keys and secrets
+
+| What | Where | Can |
+|---|---|---|
+| Hetzner account login (+ 2FA) | password manager | everything, incl. deleting Storage Box snapshots |
+| Storage Box password | password manager, offline | read/write/delete all files (SFTP/WebDAV/SMB); not the ZFS snapshots |
+| Admin SSH key | workstation only, never on the server | full SFTP on port 23: `init`, `forget --prune`, deleting files |
+| Admin restic password (from `init`) | password manager | decrypt and manage the repository |
+| Append-only SSH key | server, `/etc/credstore.encrypted/wysecloud-offsite-ssh-key` | only `rclone serve restic --append-only`: add and read backups, no delete, no SFTP |
+| Server restic password (`restic key add`) | server, `/etc/credstore.encrypted/wysecloud-restic-password`; also password manager | decrypt the repository; revocable with `restic key remove` |
+| Read-only sub-account (base dir `wysecloud`) | Hetzner Console; credentials in password manager and Backrest config | read-only access to its own directory only: no uploads, no deletes |
+| Backrest restic password (`restic key add`, PR 2) | password manager, Backrest config on the server | decrypt and read the repository through the sub-account; revocable with `restic key remove` |
+| Smoke-test key (PR 1 only) | server, temporarily | full SFTP; removed from the box after the smoke test |
+
+A compromised server can still **read** the backups (it needs a restic key to write them) — append-only protects against deletion, not disclosure.
+
+The credstore is encrypted with `--with-key=host`: the TPM on TPM2 hardware, otherwise `/var/lib/systemd/credential.secret` — either way the encrypted files live on the system SSD. **A reinstall loses both server credentials**; they are recreated from the password manager (see [Disaster recovery](#disaster-recovery)).
+
+## Which Storage Box to buy
+
+**Product: Storage Box, not Storage Share or Object Storage.** Only the Storage Box gives SFTP/SCP/rsync plus the restricted shell on **port 23**, where Hetzner supports restic both over SFTP and via `rclone serve restic` over SSH — what PR 2 uses for the append-only key. Storage Share is Nextcloud/WebDAV (no SFTP), Object Storage is S3-only (an option later, if S3 Object Lock immutability is wanted; more expensive).
+
+**Size**: measure what actually gets backed up on the server — every top-level subvolume except `@snapshots`, `@restore` and `@*-cache`:
+
+```sh
+sudo du -sh /var/mnt/data/@* | grep -vE '@(snapshots|restore)|-cache'
+```
+
+Restic deduplicates across snapshots and compresses, but photos and videos are already compressed, so the repository starts at roughly the live size and grows slowly (the offsite retention keeps 7 daily, 5 weekly, 12 monthly snapshots; mostly-static data adds little). Storage Box snapshots also use space, for files changed or deleted since they were taken. Rule of thumb: **the smallest box that is ≥ 1.5–2× the sum above**. `@jellyfin` and `@immich` dominate — check them first.
+
+Leftover subvolumes of removed services are backed up too, since `wysecloud-backup` snapshots every top-level subvolume. Kyoo was reverted (#29): if `@kyoo` still exists on the data disk, delete it (or rename it to `@kyoo-cache`) before the first full upload.
+
+Upgrading or downgrading later is possible in the Hetzner Console (prorated, data stays in place; downgrading requires the data to fit the smaller plan), so start at the smallest size that fits today.
+
+Tiers as of late 2026, excluding VAT — **verify current prices in the Hetzner Console before ordering**, they change:
+
+| Box | Size | Price/month |
+|---|---|---|
+| BX11 | 1 TB | ~€3.20 |
+| BX21 | 5 TB | ~€10.90 |
+| BX31 | 10 TB | ~€20.80 |
+| BX41 | 20 TB | ~€40.60 |
+
+All include unlimited traffic, billed hourly with a monthly cap. Pick the nearest datacenter (FSN/NBG/HEL) for upload speed.
+
+**After ordering, in the Hetzner Console**:
+
+1. Note the username (`uXXXXX`) and host (`uXXXXX.your-storagebox.de`). Enable **SSH support** (port 23). Store the box password in the password manager.
+2. **Enable automatic snapshots**: daily, at a time outside the upload window (e.g. 14:00), with all the plan's slots (10/20/30/40 for BX11–BX41). Once the slots are full the oldest is deleted, so the slot count is how many days of silent damage you can roll back. Hidden snapshots still count; leave *Display snapshot directory* on so restores from `/home/.zfs/snapshot` (the port 23 path) work over SFTP.
+3. Do **not** create a Hetzner API token for the server: it could delete the Storage Box snapshots.
+
+**Workstation SSH config** (used by every workstation command below):
+
+```
+# ~/.ssh/config
+Host storagebox
+  HostName uXXXXX.your-storagebox.de
+  User uXXXXX
+  Port 23
+  IdentityFile ~/.ssh/id_ed25519_storagebox_admin
+  IdentitiesOnly yes
+```
+
+Port 23 matters: port 22 is SFTP-only and expects keys in RFC 4716 format, port 23 takes OpenSSH format (single line, file ending in a newline).
+
+## PR 1 — Runbook, example config, smoke-test filter
+
+*Base of the stack. Safe to merge: nothing changes on the server while `/etc/wysecloud/offsite.env` is absent.*
+
+Repo changes:
+
+- Add this document and `etc/wysecloud/offsite.env.example` (documents `OFFSITE_HOST`, `OFFSITE_USER`, `OFFSITE_PATH`, `OFFSITE_PORT`, `OFFSITE_KNOWN_HOSTS`; the real `offsite.env` stays manual — the sync leaves files the repo never listed alone).
+- Add a repeatable `--only <subvolume>` filter to `wysecloud-offsite backup`. A filtered run is tagged `partial` instead of `nightly`, so it never counts toward the `--tag nightly` retention: otherwise a partial snapshot taken after the nightly one would be the day's kept snapshot and the full one would be pruned.
+- Point the README's reinstall note at this document, and say there that the credstore is lost with the SSD.
+
+Manual steps after merge (the "start small, verify I can view it" gate). The smoke test uses a **throwaway key and password** with full SFTP access; both are removed afterwards and never become the admin credentials.
+
+1. Buy the box and do the Console steps above. On the workstation, generate the throwaway key and add its public key to the box's `.ssh/authorized_keys` (with the box password).
+2. Create the encrypted credentials and config. The password and keyscan steps run on the server; the key step runs **on the workstation** and pipes the key over ssh stdin, so it never lands on the server's disk (`shred` is unreliable on btrfs/SSD):
+
+   ```sh
+   # on the server:
+   sudo mkdir -p /etc/credstore.encrypted /etc/wysecloud
+   # throwaway repository password for the scratch repo (prompts; nothing in the shell history):
+   sudo systemd-ask-password -n 'smoke-test restic password:' \
+     | sudo systemd-creds encrypt --with-key=host --name=wysecloud-restic-password - /etc/credstore.encrypted/wysecloud-restic-password
+   # ssh-keyscan takes a host, not user@host:
+   ssh-keyscan -p 23 uXXXXX.your-storagebox.de | sudo tee /etc/wysecloud/offsite-known_hosts
+
+   # on the workstation — the throwaway key never touches the server's disk:
+   ssh wysecloud 'sudo systemd-creds encrypt --with-key=host --name=wysecloud-offsite-ssh-key - /etc/credstore.encrypted/wysecloud-offsite-ssh-key' \
+     < ~/.ssh/id_ed25519_smoke
+   ```
+
+   Compare the fingerprints (`ssh-keygen -lf /etc/wysecloud/offsite-known_hosts`) with those Hetzner publishes in its Storage Box docs, then write `/etc/wysecloud/offsite.env` from the example with `OFFSITE_PATH=wysecloud-smoke`.
+
+3. **Smoke test against the scratch repository**, one small subvolume only:
+
+   ```sh
+   sudo wysecloud-offsite init
+   sudo wysecloud-offsite backup --only pocket-id
+   ```
+
+4. **Acceptance — you can view and restore the snapshot**:
+
+   ```sh
+   sudo wysecloud-offsite snapshots                 # lists the snapshot, tag partial
+   sudo wysecloud-offsite ls latest                 # lists its files under /backup/pocket-id
+   sudo wysecloud-offsite restore latest --target /restore
+   # restic restores the full stored path, and the live subvolume has changed since
+   # 03:00: compare against the local snapshot the upload was taken from
+   snap=$(ls -d /var/mnt/data/@snapshots/@pocket-id.* | tail -1)
+   sudo diff -r /var/mnt/data/@restore/backup/pocket-id "$snap"   # no output
+   sudo rm -rf /var/mnt/data/@restore/backup
+   ```
+
+   (`--target /restore` is `/var/mnt/data/@restore`, mounted by the script's passthrough branch.)
+
+5. Clean up: delete `wysecloud-smoke` on the box, **remove the throwaway key's line from the box's `authorized_keys`**, and `sudo rm /etc/wysecloud/offsite.env` so the service goes dormant again until PR 2. Do not start the full upload yet — it would run for 30+ hours with a full-access key on the server.
+
+## PR 2 — Append-only key on the server, first full upload
+
+*Stacked on PR 1. Ransomware on the server must not be able to delete the offsite copies.*
+
+Repo changes:
+
+- Switch `wysecloud-offsite` from the `sftp:` backend to restic's **rclone backend**: `RESTIC_REPOSITORY=rclone:` with `-o rclone.program="ssh -F /dev/null -p $OFFSITE_PORT -i /creds/wysecloud-offsite-ssh-key -o UserKnownHostsFile=/known_hosts -o StrictHostKeyChecking=yes $OFFSITE_USER@$OFFSITE_HOST"`. The forced command on the box replaces whatever arguments restic sends, so the repository path lives in `authorized_keys`, not in `offsite.env`.
+- Remove `init` and the Sunday `forget --prune` from the on-server script: `forget` certainly fails with an append-only key (deletes are denied); `init` only creates new files and may not fail, but the repository is created from the workstation anyway, so the server never needs it. The prune becomes a workstation task (below). The monthly `check --read-data-subset=2%` stays: it only reads, and the lock files it creates are new files, which append-only allows.
+- Update `offsite.env.example` and this document for the two-key layout.
+
+Manual steps after merge:
+
+1. **Workstation**: generate the admin key (`~/.ssh/id_ed25519_storagebox_admin`) and the append-only key. Add both to the box's `.ssh/authorized_keys`:
+
+   ```
+   ssh-ed25519 AAAA… wysecloud-admin
+   command="rclone serve restic --stdio --append-only wysecloud",restrict ssh-ed25519 AAAA… wysecloud-append-only
+   ```
+
+   Check `ssh storagebox cat .ssh/authorized_keys` — only these two lines, the smoke-test key is gone.
+
+2. **Workstation**: create the real repository, the server's own restic key, and the Backrest restic key (PR 3). Save all three passwords in the password manager when restic prompts for them. Also create the read-only Storage Box sub-account for Backrest in the Hetzner Console now (base directory `wysecloud`, read-only) and store its credentials in the password manager. All of this happens **before** the first upload starts: `key add` takes an exclusive lock on the repository and would block behind the running upload for its entire 30+ hours.
+
+   ```sh
+   restic -r sftp:storagebox:wysecloud init          # admin password
+   restic -r sftp:storagebox:wysecloud key add       # server password
+   restic -r sftp:storagebox:wysecloud key add       # Backrest password
+   ```
+
+3. **Server**: replace both credentials, then restore `offsite.env` from the example (no `OFFSITE_PATH`). The password step runs on the server; the key step runs **on the workstation** and pipes the key over ssh stdin as in PR 1:
+
+   ```sh
+   # on the server:
+   sudo systemd-ask-password -n 'server restic password:' \
+     | sudo systemd-creds encrypt --with-key=host --name=wysecloud-restic-password - /etc/credstore.encrypted/wysecloud-restic-password
+
+   # on the workstation:
+   ssh wysecloud 'sudo systemd-creds encrypt --with-key=host --name=wysecloud-offsite-ssh-key - /etc/credstore.encrypted/wysecloud-offsite-ssh-key' \
+     < ~/.ssh/id_ed25519_append_only
+   ```
+
+4. **Acceptance — before the full upload**, with the append-only key on the server:
+
+   ```sh
+   sudo wysecloud-offsite backup --only pocket-id    # works
+   sudo wysecloud-offsite snapshots                  # lists it
+   sudo wysecloud-offsite forget latest              # must FAIL (append-only)
+   ```
+
+   and on the workstation, that the key cannot open a shell or SFTP session: `sftp -P 23 -i <append-only key> uXXXXX@uXXXXX.your-storagebox.de` must fail. Hetzner documents restic via rclone over SSH, but not that port 23 honors `command=` in `authorized_keys`; if any check here fails, stop and keep relying on the Storage Box snapshots until it is solved.
+
+5. Start the full upload: `sudo systemctl start wysecloud-offsite.service` (or wait for 03:00). The first upload takes 30+ hours — the unit has `TimeoutStartSec=infinity` for that reason; watch `journalctl -u wysecloud-offsite -f`. PR 3 (Backrest) can be rolled out while the upload runs: restic writes the snapshot file last, so the first snapshot appears in Backrest only when the upload completes — the journal is the live progress view.
+
+### Monthly prune from the workstation
+
+Put it in the calendar; nothing on the server does it any more. Run it outside 03:00–09:00: `prune` takes an exclusive lock, and the nightly backup cannot get its lock while it runs.
+
+```sh
+# 1. look before deleting: no snapshot dated in the future, none from another host,
+#    the newest nightly from last night. A compromised server can add fake
+#    snapshots with future dates, so that retention keeps them and drops real ones.
+restic -r sftp:storagebox:wysecloud snapshots
+# 2. prune the nightly snapshots only; partial ones are removed by hand when no longer needed
+restic -r sftp:storagebox:wysecloud forget --host wysecloud --tag nightly \
+  --keep-daily 7 --keep-weekly 5 --keep-monthly 12 --prune
+# 3. fill level of the box
+ssh storagebox df -h
+```
+
+Caveats: append-only does not stop an attacker from *filling* the box (step 3, and the Storage Box snapshots keep the old state); the box password can delete the repository files, but not the Storage Box snapshots.
+
+## PR 3 — Browser access on restore.yetenol.de (Backrest)
+
+*Stacked on PR 2. Can be rolled out while the first full upload is still running — the repository, the read-only sub-account and the Backrest restic key already exist from PR 2 step 2. The first snapshot appears when the upload completes; from the second night on, each nightly snapshot shows up as it finishes.*
+
+Backrest (no backup plans, read-only use) behind oauth2-proxy in reverse-proxy mode, with a Pocket ID client `restore` (`allowedGroups: ["admins"]`) declared in `etc/pocket-id/clients/` — the pattern from [identity-provider.md](identity-provider.md).
+
+Storage access through the **read-only sub-account** from PR 2 step 2, whose base directory is `wysecloud`, not the append-only write key: a sub-account only sees its own directory, and read-only means no uploads or deletes. Restic cannot create lock files on read-only storage, so the repository needs `--no-lock` in Backrest's flags — Backrest's documentation lists `--no-lock` as a standard per-repo optional flag, so it can pass it. It uses its own restic key (created in PR 2 step 2), so it can be revoked separately.
+
+Caveat: Pocket ID runs on this server, so in a server-loss disaster `auth.yetenol.de` is down too and this UI is unreachable. Disaster recovery goes through the workstation with the admin key regardless; this PR is convenience only.
+
+## PR 4 — Monthly restore drill
+
+*Stacked on PR 2; independent of the Backrest UI (PR 3). A backup that is never restored is a hypothesis.*
+
+Repo changes:
+
+- New `usr/local/bin/wysecloud-restore-test` plus `etc/systemd/system/wysecloud-restore-test.{service,timer}` (monthly, in the afternoon, well after the upload window) and a preset entry. Each run picks the next subvolume in rotation and:
+  1. Restores it from the newest `nightly` snapshot into `@restore/drill`, with `restore --verify`.
+  2. Compares it against the **local snapshot of the same day** in `@snapshots` (`@<name>.<day>`, the day the offsite snapshot was taken from), never against the live subvolume, which has changed since 03:00. Small subvolumes are compared in full (`diff -r`); for the large ones (`@jellyfin`, `@immich`, anything over a size limit) only a random sample of files is restored with `--include` and hash-compared — the monthly `check --read-data-subset` covers the rest of the repository.
+  3. For a subvolume with a Postgres data directory (`@immich`, `@miniflux`): starts a throwaway container from the **same image as the service's quadlet**, with `--network none` and no names shared with the real service, on the restored directory, and runs `pg_dump > /dev/null`. A file match proves the bytes; this proves the database opens.
+  4. Logs PASS/FAIL to the journal, exits non-zero on FAIL (the unit shows as failed; alerting comes with the future monitoring system, see [Deferred: failure alerts](#deferred-failure-alerts)), and deletes `@restore/drill`.
+- Document the drill and the workstation browse path (`restic mount`, or the restic-browser desktop app, with the admin password) in this document.
+
+Acceptance: the timer runs and the journal shows PASS; a deliberately corrupted comparison file shows FAIL and the unit exits non-zero.
+
+## Deferred: failure alerts
+
+Formerly PR 2 of this stack, dropped from the rollout and deferred to a future server monitoring and security audit system. It would have added:
+
+- `wysecloud-notify@.service` plus `usr/local/bin/wysecloud-notify`: posts "`<unit>` failed on wysecloud" with the last journal lines to a push channel (e.g. an ntfy topic). The topic URL would live in `/etc/wysecloud/notify.env` (manual, like `offsite.env`; the topic name is the secret).
+- `OnFailure=wysecloud-notify@%n.service` on `wysecloud-backup`, `wysecloud-offsite`, `wysecloud-gitops-sync` and `wysecloud-restore-test`.
+- A staleness check with its **own daily timer** (e.g. `wysecloud-offsite-stale.{service,timer}` — `wysecloud-offsite` itself has no timer, it is started by `OnSuccess=`): fails when the newest `nightly` snapshot in the repository is older than 2 days. This catches what `OnFailure=` cannot — a timer that stopped firing, or `offsite.env` missing after a reinstall.
+
+Until then: failures and skips are in the journal (`systemctl is-failed wysecloud-backup.service wysecloud-offsite.service`, `journalctl -u wysecloud-backup -u wysecloud-offsite`), and the newest snapshot's date in Backrest (PR 3) or `restic snapshots` from the workstation is the manual staleness check. The journal only records units that ran — a timer that never fires leaves no entry, which is what the staleness check existed to catch. Not covered from the server either way: the box's fill level (the append-only key cannot run `df`) — check it during the monthly prune.
+
+## Disaster recovery
+
+Needed, all outside the server: the Hetzner account login, the box password, the admin SSH key (workstation; a copy in the password manager), the admin restic password, the box's host key fingerprint.
+
+- **Reinstall** (data disk intact): the credstore is gone with the SSD. Recreate both credentials as in PR 2 step 3 — the server restic password from the password manager, a new append-only key whose line replaces the old one in `authorized_keys` — and `offsite.env` from the example. With alerting deferred, a forgotten recreate is silent: check that the next nightly snapshot appears (Backrest, or `journalctl -u wysecloud-offsite`).
+- **Data disk lost**: new disk (`mkfs.btrfs -L wysecloud-data`), boot, then restore subvolume by subvolume. For each, create the subvolume, restore into it, check ownership, start the service:
+
+  ```sh
+  sudo btrfs subvolume create /var/mnt/data/@pocket-id
+  sudo wysecloud-offsite restore latest --include /backup/pocket-id --target /restore
+  sudo cp -a --reflink=always /var/mnt/data/@restore/backup/pocket-id/. /var/mnt/data/@pocket-id/
+  ```
+
+- **Box damaged or repository deleted** (same box only — snapshots die with the box or the Hetzner account): restore from a Storage Box snapshot in the Hetzner Console. A full restore rolls back the whole box and deletes everything newer; to keep newer data, copy the repository out of `/home/.zfs/snapshot/<name>/wysecloud` (the port 23 path) over SFTP instead.
+- **Once**, after PR 4: do a full restore from the workstation onto an empty disk, to prove the password manager holds everything needed.
+
+## Rollback
+
+Revert the PR. The offsite service goes dormant again as soon as `/etc/wysecloud/offsite.env` is removed; the local snapshots in `@snapshots` are unaffected by all of this. After reverting PR 2, the server needs a full-access key again (the `sftp:` backend cannot use the append-only key).
