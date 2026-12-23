@@ -44,9 +44,9 @@ Restic deduplicates across snapshots and compresses, but photos and videos are a
 
 Leftover subvolumes of removed services are backed up too, since `wysecloud-backup` snapshots every top-level subvolume. Kyoo was reverted (#29): if `@kyoo` still exists on the data disk, delete it (or rename it to `@kyoo-cache`) before the first full upload.
 
-Upgrading to a larger box later is possible in Robot (prorated), so start at the smallest size that fits today.
+Upgrading or downgrading later is possible in the Hetzner Console (prorated, data stays in place; downgrading requires the data to fit the smaller plan), so start at the smallest size that fits today.
 
-Tiers as of late 2026, excluding VAT — **verify current prices in Robot before ordering**, they change:
+Tiers as of late 2026, excluding VAT — **verify current prices in the Hetzner Console before ordering**, they change:
 
 | Box | Size | Price/month |
 |---|---|---|
