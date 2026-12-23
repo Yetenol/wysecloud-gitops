@@ -40,7 +40,7 @@ The credstore is encrypted with `--with-key=host`: the TPM on TPM2 hardware, oth
 sudo du -sh /var/mnt/data/@* | grep -vE '@(snapshots|restore)|-cache'
 ```
 
-Restic deduplicates across snapshots and compresses, but photos and videos are already compressed, so the repository starts at roughly the live size and grows slowly (the offsite retention keeps 7 daily, 5 weekly, 12 monthly snapshots; mostly-static data adds little). Storage Box snapshots also use space, for files changed or deleted since they were taken. Rule of thumb: **the smallest box that is ≥ 1.5–2× the sum above**. `@jellyfin` and `@immich` dominate — check them first.
+Restic deduplicates across snapshots and compresses, but photos and videos are already compressed, so the repository starts at roughly the live size and grows slowly (the offsite retention keeps 7 daily, 5 weekly, 12 monthly snapshots; mostly-static data adds little). Storage Box snapshots also use space, for files changed or deleted since they were taken. Rule of thumb: **the smallest box that is ≥ 1.5–2× the sum above**. On wysecloud `@opencloud` dominates by far — 610 GB of the ~611 GB total measured in December 2026, with `@jellyfin` and `@immich` still small — check it first.
 
 Leftover subvolumes of removed services are backed up too, since `wysecloud-backup` snapshots every top-level subvolume. Kyoo was reverted (#29): if `@kyoo` still exists on the data disk, delete it (or rename it to `@kyoo-cache`) before the first full upload.
 
@@ -129,6 +129,8 @@ Manual steps after merge (the "start small, verify I can view it" gate). The smo
    ```
 
    (`--target /restore` is `/var/mnt/data/@restore`, mounted by the script's passthrough branch.)
+
+   Restores skip `security.*` xattrs: the container cannot set or remove SELinux labels, and restic's attempt (`xattr.LRemove ... security.selinux: permission denied`) made every restore exit non-zero even though all data was restored. Restored files therefore get default labels; the quadlets' `:Z` volume mounts relabel them when the service starts (see [Disaster recovery](#disaster-recovery)).
 
 5. Clean up: delete `wysecloud-smoke` on the box, **remove the throwaway key's line from the box's `authorized_keys`**, and `sudo rm /etc/wysecloud/offsite.env` so the service goes dormant again until PR 2. Do not start the full upload yet — it would run for 30+ hours with a full-access key on the server.
 
@@ -250,6 +252,8 @@ Needed, all outside the server: the Hetzner account login, the box password, the
   sudo wysecloud-offsite restore latest --include /backup/pocket-id --target /restore
   sudo cp -a --reflink=always /var/mnt/data/@restore/backup/pocket-id/. /var/mnt/data/@pocket-id/
   ```
+
+  Restores skip `security.*` xattrs, so the files carry default SELinux labels; starting the service relabels them through the quadlet's `:Z` volume mount. To relabel before starting: `sudo restorecon -R /var/mnt/data/@pocket-id`.
 
 - **Box damaged or repository deleted** (same box only — snapshots die with the box or the Hetzner account): restore from a Storage Box snapshot in the Hetzner Console. A full restore rolls back the whole box and deletes everything newer; to keep newer data, copy the repository out of `/home/.zfs/snapshot/<name>/wysecloud` (the port 23 path) over SFTP instead.
 - **Once**, after PR 4: do a full restore from the workstation onto an empty disk, to prove the password manager holds everything needed.

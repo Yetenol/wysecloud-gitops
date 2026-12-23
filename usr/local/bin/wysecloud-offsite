@@ -96,6 +96,16 @@ init) restic "" init ;;
 "") sed -n '2,15p' "$0"; exit 2 ;;
 *)
   mkdir -p "$RESTORE"
-  restic "-v $RESTORE:/restore" "$@"
+  if [ "$1" = restore ]; then
+    # The container cannot set or remove security.* xattrs (SELinux labels):
+    # restic's attempt fails with "xattr.LRemove ... security.selinux:
+    # permission denied" and makes every restore exit non-zero, even though
+    # all data is restored. Skip them; restored files get default labels,
+    # which the quadlets' :Z mounts relabel when the service starts.
+    shift
+    restic "-v $RESTORE:/restore" restore --exclude-xattr 'security.*' "$@"
+  else
+    restic "-v $RESTORE:/restore" "$@"
+  fi
   ;;
 esac
