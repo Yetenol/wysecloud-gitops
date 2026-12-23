@@ -115,6 +115,13 @@ Traefik serves `restore.yetenol.de` → oauth2-proxy
   read-only config (`BACKREST_EXTERNAL_CONFIG`, `etc/backrest/config.json`):
   the UI cannot change configuration, only browse snapshots and restore
   files. Both units stay dormant until `/etc/wysecloud/backrest.env` exists.
+- **Verified emails**: oauth2-proxy refuses ID tokens whose `email_verified`
+  claim is false, and Pocket ID stores that flag per user. `EMAILS_VERIFIED=true`
+  in `pocket-id.container` makes admin-entered addresses count as verified —
+  appropriate here, since this IdP has no email verification flow and
+  passkeys are the proof. Users created before that setting keep their stored
+  status: flip "Email verified" once per user in the admin UI
+  (Administration → Users → edit user).
 - Caveat: Pocket ID runs on this server, so in a server-loss disaster this UI
   is unreachable too; disaster recovery goes through the workstation with the
   admin key (docs/backup.md).
