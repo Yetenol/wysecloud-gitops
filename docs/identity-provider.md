@@ -103,7 +103,8 @@ Traefik serves `restore.yetenol.de` → oauth2-proxy
   (S256), callback `https://restore.yetenol.de/oauth2/callback`, for `admins`
   only. Who may sign in is decided entirely by Pocket ID (the client's allowed
   groups); oauth2-proxy accepts every Pocket ID email
-  (`OAUTH2_PROXY_EMAIL_DOMAIN=*`).
+  (`OAUTH2_PROXY_EMAIL_DOMAINS=*` — its viper loader names env vars after cfg
+  tags, so slice flags are plural).
 - **Secrets**: the client secret is written by `wysecloud-pocket-id-apply`
   into `@pocket-id/secrets/clients/restore.env`
   (`OAUTH2_PROXY_CLIENT_SECRET`); oauth2-proxy's own cookie secret is
