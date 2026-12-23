@@ -1,0 +1,14 @@
+# Backrest on https://restore.yetenol.de, behind oauth2-proxy (Pocket ID
+# sign-in, oauth2-proxy.container). Traefik reaches oauth2-proxy by its
+# container name over proxy.network; oauth2-proxy forwards to backrest:9898.
+http:
+  routers:
+    restore:
+      rule: Host(`restore.yetenol.de`)
+      entryPoints: [websecure]
+      service: restore
+  services:
+    restore:
+      loadBalancer:
+        servers:
+          - url: http://oauth2-proxy:4180

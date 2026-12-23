@@ -1,0 +1,16 @@
+{
+  "id": "restore",
+  "name": "Backrest",
+  "logoUrl": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/backrest.svg",
+  "darkLogoUrl": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/backrest-light.svg",
+  "isPublic": false,
+  "pkceEnabled": true,
+  "launchURL": "https://restore.yetenol.de",
+  "callbackURLs": ["https://restore.yetenol.de/oauth2/callback"],
+  "allowedGroups": ["admins"],
+  "secret": {
+    "file": "/var/mnt/data/@pocket-id/secrets/clients/restore.env",
+    "variable": "OAUTH2_PROXY_CLIENT_SECRET",
+    "restart": "oauth2-proxy.service"
+  }
+}
