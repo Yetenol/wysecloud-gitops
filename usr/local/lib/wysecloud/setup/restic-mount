@@ -1,0 +1,23 @@
+# shellcheck shell=bash
+# Sourced by wysecloud-setup (helpers and $SV are defined there).
+#   @restic-mount/          snapshotted and backed up
+#     secrets/              copied by hand from @backrest/secrets
+#                           (docs/backup.md, PR 5), mode 0600:
+#                           restic-password  the same restic key the Backrest
+#                                           UI uses, from the password manager
+#                           id_ed25519       the read-only Storage Box
+#                                           sub-account's SSH key
+#   @restic-mount-cache/    not backed up (regenerable):
+#     mount/                mountpoint of restic-mount's FUSE mount; the mount
+#                           propagates here to the host and into the
+#                           filebrowser container (shared bind mount)
+#     cache/                restic cache (indexes, snapshots)
+# /etc/wysecloud/backups.env (RESTIC_REPOSITORY) and
+# /etc/wysecloud/backups-known_hosts stay manual, like offsite.env.
+# Independent of the Backrest setup (PR 3): own subvolumes and files, only
+# the key material is shared (copied, not moved), so reverting PR 3 later
+# does not touch this service.
+subvol "$SV"
+subvol "$DATA/@restic-mount-cache"
+install -d -m 0700 "$SV/secrets"
+mkdir -p "$DATA/@restic-mount-cache/mount" "$DATA/@restic-mount-cache/cache"

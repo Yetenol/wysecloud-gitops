@@ -2,7 +2,7 @@
 
 **Goal**: the nightly btrfs snapshots in `@snapshots` reach a Hetzner Storage Box offsite, the server holds no credential that can delete them, and restores are tested regularly. Failure alerting is out of scope for this rollout — deferred to a future server monitoring and security audit system (see [Deferred: failure alerts](#deferred-failure-alerts)).
 
-**Current state**: [`wysecloud-backup`](../usr/local/bin/wysecloud-backup) and [`wysecloud-offsite`](../usr/local/bin/wysecloud-offsite) exist and are wired (`wysecloud-backup.timer` at 03:00 → `OnSuccess=wysecloud-offsite.service`). Since PR 2 the offsite script uses restic's **rclone backend** over SSH with an append-only key: the forced command in the box's `authorized_keys` (`rclone serve restic --stdio --append-only …`) replaces the arguments restic sends, so the server can add and read backups but never delete, and `init` and pruning run from the workstation. The offsite leg is **live**: `offsite.env`, both credentials and the repository exist, acceptance passed on 2026-12-23 (deletes denied with 403), and the **first full upload is running** (started 2026-12-23, ~611 GB, 30+ h — the snapshot appears only when it finishes; progress = `journalctl -u wysecloud-offsite` plus the box's fill level). Execution status: see [Rollout status](#rollout-status) — PR 1–3 are executed; next is **PR 4** (monthly restore drill).
+**Current state**: [`wysecloud-backup`](../usr/local/bin/wysecloud-backup) and [`wysecloud-offsite`](../usr/local/bin/wysecloud-offsite) exist and are wired (`wysecloud-backup.timer` at 03:00 → `OnSuccess=wysecloud-offsite.service`). Since PR 2 the offsite script uses restic's **rclone backend** over SSH with an append-only key: the forced command in the box's `authorized_keys` (`rclone serve restic --stdio --append-only …`) replaces the arguments restic sends, so the server can add and read backups but never delete, and `init` and pruning run from the workstation. The offsite leg is **live**: `offsite.env`, both credentials and the repository exist, acceptance passed on 2026-12-23 (deletes denied with 403), and the **first full upload is running** (started 2026-12-23, ~611 GB, 30+ h — the snapshot appears only when it finishes; progress = `journalctl -u wysecloud-offsite` plus the box's fill level). Execution status: see [Rollout status](#rollout-status) — PR 1–3 are executed; **PR 5** adds Filebrowser Quantum on `backups.yetenol.de` as an independent alternative to the PR 3 Backrest UI; next is **PR 4** (monthly restore drill).
 
 The rollout below is a stack of small PRs. Each one is mergeable on its own; the manual steps between them are run on the server or workstation and never put secrets in the repo.
 
@@ -13,6 +13,13 @@ Dated snapshot of what has actually been executed — update it as PRs land. All
 username/hostname, which live in the Hetzner Console and the password manager
 (never committed: the repo is public).
 
+- **2026-12-24 — PR 5 opened** (this PR, not yet executed): adds Filebrowser
+  Quantum on `backups.yetenol.de` as an **independent alternative** to the
+  PR 3 Backrest UI on `restore.yetenol.de` — own vhost, Pocket ID client,
+  env file, known_hosts and subvolumes; reuses the same read-only sub-account
+  and restic key (copied files). Backrest + oauth2-proxy stay untouched;
+  removing them later is a plain revert of PR 3. See the PR 5 section for
+  the design, the manual steps and the acceptance checks.
 - **2026-12-23 — PR 3 executed** (repo changes merged as PR #33, bring-up
   fixes #34 and #35). Read-only sub-account created in the Console (base
   directory `wysecloud`, read-only; username and credentials in the password
@@ -102,8 +109,8 @@ username/hostname, which live in the Hetzner Console and the password manager
 | Admin restic password (from `init`) | password manager | decrypt and manage the repository |
 | Append-only SSH key | server, `/etc/credstore.encrypted/wysecloud-offsite-ssh-key` | only `rclone serve restic --append-only`: add and read backups, no delete, no SFTP |
 | Server restic password (`restic key add`) | server, `/etc/credstore.encrypted/wysecloud-restic-password`; also password manager | decrypt the repository; revocable with `restic key remove` |
-| Read-only sub-account (base dir `wysecloud`) | Hetzner Console; credentials in password manager; SSH key in `@backrest/secrets/id_ed25519` on the server | read-only access to its own directory only: no uploads, no deletes |
-| Backrest restic password (`restic key add`, PR 2) | password manager; `@backrest/secrets/restic-password` on the server | decrypt and read the repository through the sub-account; revocable with `restic key remove` |
+| Read-only sub-account (base dir `wysecloud`) | Hetzner Console; credentials in password manager; SSH key in `@backrest/secrets/id_ed25519` on the server, copied to `@restic-mount/secrets/id_ed25519` for the Quantum UI (PR 5) | read-only access to its own directory only: no uploads, no deletes |
+| Backrest restic password (`restic key add`, PR 2; also used by the Quantum UI, PR 5) | password manager; `@backrest/secrets/restic-password` on the server, copied to `@restic-mount/secrets/restic-password` (PR 5) | decrypt and read the repository through the sub-account; revocable with `restic key remove` |
 | Smoke-test key (PR 1 only) | server, temporarily | full SFTP; removed from the box after the smoke test |
 
 A compromised server can still **read** the backups (it needs a restic key to write them) — append-only protects against deletion, not disclosure.
@@ -401,6 +408,50 @@ Repo changes:
 - Document the drill and the workstation browse path (`restic mount`, or the restic-browser desktop app, with the admin password) in this document.
 
 Acceptance: the timer runs and the journal shows PASS; a deliberately corrupted comparison file shows FAIL and the unit exits non-zero.
+
+## PR 5 — Filebrowser Quantum as an alternative browse UI (backups.yetenol.de)
+
+*Additive, independent of PR 3: the Backrest UI on `restore.yetenol.de` keeps running unchanged. This PR adds a second, plain-file-manager browse UI on `backups.yetenol.de`. Backrest is a backup orchestrator (plans, scheduling, pruning); Quantum is just a file manager over a decrypted read-only mount of the same repository, and it does the Pocket ID sign-in itself, so it needs no oauth2-proxy. If the Backrest UI is ever unwanted, revert PR 3 — this UI keeps working (own files; the shared key material stays valid unless a key is removed from the repository by hand).*
+
+**Design** (all verified on 2026-12-24 in a Docker sandbox with the exact pinned images, restic 0.20.0 and Filebrowser Quantum 2.0.2-stable):
+
+- `etc/containers/systemd/restic-mount.container`: runs `restic mount` in the digest-pinned restic image (which ships `fusermount` and `openssh-client`), with `AddDevice=/dev/fuse`, `AddCapability=SYS_ADMIN`, `label=disable` via `PodmanArgs`. The mountpoint is a bind mount of `@restic-mount-cache/mount` **with shared propagation**: the FUSE mount created inside the container propagates to the host path and becomes visible to the filebrowser container, which bind-mounts the same path read-only. Verified: with a pure-shared mount point the host and a second container see the mount; new snapshots appear in it within about a minute without a remount. Requires `/var/mnt/data` to be a shared mount (systemd default — check with `findmnt` in the acceptance below). `--no-lock` and the `sftp.args` are the verified Backrest flags; both UIs and the nightly upload read/write concurrently without lock conflicts. The repo URI comes from `/etc/wysecloud/backups.env` (`RESTIC_REPOSITORY`, read by restic directly).
+- `etc/containers/systemd/filebrowser.container`: [Filebrowser Quantum](https://github.com/gtsteffaniak/filebrowser) (`ghcr.io/gtsteffaniak/filebrowser:2.0-stable`), serving `backups.yetenol.de` via Traefik (`etc/traefik/dynamic/backups.yml`). **Runs as root** (`User=root`): restic's FUSE mount has no `allow_other` option, so only the mounting user can read it — the image's default uid 1000 gets EACCES (verified). The source is the FUSE mount with `readOnly: true` and **indexing disabled** (a global `viewable` rule, Quantum v2 docs "Conditional rules → Disable indexing"): an index walk would read the whole repository through the FUSE mount and SFTP, and without an index the listings are live reads. Verified: browsing the mount through Quantum's API works, deletes are refused (403), and the FUSE mount is read-only at the kernel level anyway.
+- `etc/filebrowser/config.yaml`: repo-managed, mounted read-only. OIDC against Pocket ID (password login disabled → redirect), `http.trustProxyHeaders: true` so the callback derived from the request URL stays `https://backups.yetenol.de/api/auth/oidc/callback` behind Traefik, `scopes` includes `groups` (Pocket ID requirement), `adminGroup: admins`.
+- `etc/pocket-id/clients/backups.json`: **new** client `backups` (the PR 3 `restore` client is untouched), callback `https://backups.yetenol.de/api/auth/oidc/callback`, secret variable `FB_OIDC_CLIENT_SECRET` in `@pocket-id/secrets/clients/backups.env`; `wysecloud-pocket-id-apply` creates the client, writes the secret and restarts `filebrowser.service`.
+- New subvolumes via `usr/local/lib/wysecloud/setup/{restic-mount,filebrowser}`: `@restic-mount/secrets` (backed up; **copies** of the Backrest UI's two secret files — shared key material, own files), `@restic-mount-cache/{mount,cache}` (not backed up — a `*-cache` subvolume, so `wysecloud-backup` never snapshots the FUSE mount), `@filebrowser/data` (nocow SQLite). Both units stay dormant until `/etc/wysecloud/backups.env` exists (`ConditionPathExists`).
+- Nothing of PR 3 is modified or deleted: `backrest.container`, `oauth2-proxy.container`, `etc/backrest/config.json`, `setup/backrest`, `backrest.env.example`, `restore.json`, `restore.yml` all stay as they are.
+
+Manual steps after merge:
+
+1. The sync has created the new subvolumes and run the new setups. Copy (not move) the two secrets over — same key material, own files:
+
+   ```sh
+   sudo cp -a /var/mnt/data/@backrest/secrets/restic-password /var/mnt/data/@backrest/secrets/id_ed25519 \
+     /var/mnt/data/@restic-mount/secrets/
+   ```
+
+2. Write the manual config files (same values as the Backrest UI's):
+
+   ```sh
+   sudo sed 's/^BACKREST_REPO_URI=/RESTIC_REPOSITORY=/' /etc/wysecloud/backrest.env \
+     | sudo install -m 0644 /dev/stdin /etc/wysecloud/backups.env
+   sudo cp -a /etc/wysecloud/backrest-known_hosts /etc/wysecloud/backups-known_hosts
+   ```
+
+3. `wysecloud-pocket-id-apply` picks up the new `backups.json` (path unit): it creates the client and writes `FB_OIDC_CLIENT_SECRET` into `@pocket-id/secrets/clients/backups.env`.
+4. Start the units: `sudo systemctl start restic-mount.service filebrowser.service`.
+
+Acceptance:
+
+- `findmnt -o TARGET,PROPAGATION /var/mnt/data` shows `shared` — otherwise the FUSE mount cannot propagate to the host and filebrowser sees an empty directory; stop and solve that first.
+- `journalctl -u restic-mount` shows `Now serving the repository at /mnt/restic` (index load over SFTP takes minutes on a cold cache; `TimeoutStartSec=900`), and `sudo ls /var/mnt/data/@restic-mount-cache/mount/snapshots` lists the snapshots **on the host** (propagation proof).
+- https://backups.yetenol.de redirects to Pocket ID; a user in `admins` gets in, sees the snapshot tree, can download a file; upload/delete are refused. A user not in `admins` is refused by Pocket ID. The Backrest UI on https://restore.yetenol.de still works unchanged.
+- The next nightly snapshot appears in both UIs within a couple of minutes, without restarting anything.
+- If a signing-in user does not get Quantum admin rights: `adminGroup` spelling caveat (gtsteffaniak/filebrowser#2910) — Quantum's docs say Pocket ID emits the group's friendly name, reporters found the group *name* works. Try the other spelling (`Admins` vs `admins`) in `etc/filebrowser/config.yaml` and delete `@filebrowser/data/database.sqlite` so the groups re-sync on the next login.
+- Not verifiable outside the host: SELinux behavior of the FUSE mount across containers (`label=disable` on both units, same as `wysecloud-offsite`'s restic runs) and the end-to-end OIDC login against the real Pocket ID.
+
+Rollback: revert the PR — the sync stops and disables `filebrowser.service`/`restic-mount.service` and deletes their files; the Backrest UI is not involved. The new subvolumes and manual files (`backups.env`, `backups-known_hosts`) are left on disk and can be deleted by hand.
 
 ## Deferred: failure alerts
 

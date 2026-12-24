@@ -126,6 +126,45 @@ Traefik serves `restore.yetenol.de` → oauth2-proxy
   is unreachable too; disaster recovery goes through the workstation with the
   admin key (docs/backup.md).
 
+## Filebrowser Quantum (backups.yetenol.de)
+
+[Filebrowser Quantum](https://github.com/gtsteffaniak/filebrowser), a plain
+web file manager, is an **alternative** browse UI for the offsite restic
+repository next to the Backrest UI above (docs/backup.md PR 5). It browses
+the repository through `restic-mount`'s read-only FUSE mount and does the
+Pocket ID sign-in **itself** — no oauth2-proxy; Traefik serves
+`backups.yetenol.de` → `filebrowser:80` (`traefik/dynamic/backups.yml`).
+Fully independent of the Backrest setup: own vhost, client, config and
+subvolumes; only the restic key material and the read-only sub-account are
+shared (copied files, see docs/backup.md PR 5).
+
+- **Client**: `etc/pocket-id/clients/backups.json`, confidential with PKCE,
+  callback `https://backups.yetenol.de/api/auth/oidc/callback`, for `admins`
+  only. Who may sign in is decided entirely by Pocket ID (the client's
+  allowed groups).
+- **Secrets**: the client secret is written by `wysecloud-pocket-id-apply`
+  into `@pocket-id/secrets/clients/backups.env` (`FB_OIDC_CLIENT_SECRET`),
+  which the quadlet passes to Quantum as an environment variable;
+  `etc/filebrowser/config.yaml` references it as `${FB_OIDC_CLIENT_SECRET}`.
+- **Quantum's config** (`etc/filebrowser/config.yaml`, mounted read-only):
+  OIDC against `https://auth.yetenol.de` with the `groups` scope (Pocket ID
+  only emits the groups claim with it), password login disabled so visitors
+  are redirected straight to Pocket ID, and `http.trustProxyHeaders: true`
+  so the callback derived from the request URL stays `https://` behind
+  Traefik. The source is the FUSE mount, `readOnly: true`, with indexing
+  disabled (a global `viewable` rule) so nothing walks the whole repository.
+- **Admin rights**: `adminGroup: admins` maps the Pocket ID group to Quantum
+  admins. Caveat (gtsteffaniak/filebrowser#2910): Quantum's docs say Pocket
+  ID emits the group's *friendly name*, reporters found the group *name*
+  works — if admin rights do not materialize, try the other spelling
+  (`Admins`) and delete `@filebrowser/data/database.sqlite` so the groups
+  re-sync on the next login.
+- Both units (`restic-mount.service`, `filebrowser.service`) stay dormant
+  until `/etc/wysecloud/backups.env` exists.
+- Caveat: Pocket ID runs on this server, so in a server-loss disaster this UI
+  is unreachable too; disaster recovery goes through the workstation with the
+  admin key (docs/backup.md).
+
 ## Password logins off
 
 The last step, a change of its own: merge it only once every account is linked in Immich and Miniflux and signs in through Pocket ID.
