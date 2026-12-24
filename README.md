@@ -5,6 +5,7 @@
 [![Jellyfin](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fvideos.yetenol.de%2FSystem%2FInfo%2FPublic&query=%24.Version&prefix=v&label=Jellyfin)](https://videos.yetenol.de)
 [![Miniflux](https://img.shields.io/website?url=https%3A%2F%2Ffeeds.yetenol.de%2Fhealthcheck&label=Miniflux&up_message=up&down_message=down)](https://feeds.yetenol.de)
 [![Pocket ID](https://img.shields.io/website?url=https%3A%2F%2Fauth.yetenol.de%2Fhealthz&label=Pocket%20ID&up_message=up&down_message=down)](https://auth.yetenol.de)
+[![Quantum](https://img.shields.io/website?url=https%3A%2F%2Fbackups.yetenol.de%2Fhealth&label=Quantum&up_message=up&down_message=down)](https://backups.yetenol.de)
 
 Home server `wysecloud` as code: Fedora CoreOS running Podman quadlets. `etc/` and `usr/local/` are synced to the server as soon as a merge to `main` lands (see [Event-based updates](#event-based-updates)), systemd units and which of them are enabled included; `bootstrap/` builds the install config from them. Data and secrets live on the USB data disk, so the SSD can be reinstalled without a restore. The repo is public: never commit secrets.
 
