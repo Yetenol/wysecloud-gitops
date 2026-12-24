@@ -19,7 +19,8 @@ username/hostname, which live in the Hetzner Console and the password manager
   env file, known_hosts and subvolumes; reuses the same read-only sub-account
   and restic key (copied files). Backrest + oauth2-proxy stay untouched;
   removing them later is a plain revert of PR 3. See the PR 5 section for
-  the design, the manual steps and the acceptance checks.
+  the design, the automatic no-SSH bring-up (one-off bootstrap script) and
+  the acceptance checks.
 - **2026-12-23 — PR 3 executed** (repo changes merged as PR #33, bring-up
   fixes #34 and #35). Read-only sub-account created in the Console (base
   directory `wysecloud`, read-only; username and credentials in the password
@@ -109,8 +110,8 @@ username/hostname, which live in the Hetzner Console and the password manager
 | Admin restic password (from `init`) | password manager | decrypt and manage the repository |
 | Append-only SSH key | server, `/etc/credstore.encrypted/wysecloud-offsite-ssh-key` | only `rclone serve restic --append-only`: add and read backups, no delete, no SFTP |
 | Server restic password (`restic key add`) | server, `/etc/credstore.encrypted/wysecloud-restic-password`; also password manager | decrypt the repository; revocable with `restic key remove` |
-| Read-only sub-account (base dir `wysecloud`) | Hetzner Console; credentials in password manager; SSH key in `@backrest/secrets/id_ed25519` on the server, copied to `@restic-mount/secrets/id_ed25519` for the Quantum UI (PR 5) | read-only access to its own directory only: no uploads, no deletes |
-| Backrest restic password (`restic key add`, PR 2; also used by the Quantum UI, PR 5) | password manager; `@backrest/secrets/restic-password` on the server, copied to `@restic-mount/secrets/restic-password` (PR 5) | decrypt and read the repository through the sub-account; revocable with `restic key remove` |
+| Read-only sub-account (base dir `wysecloud`) | Hetzner Console; credentials in password manager; SSH key in `@backrest/secrets/id_ed25519` on the server, copied to `@restic-mount/secrets/id_ed25519` for the Quantum UI (PR 5 bootstrap) | read-only access to its own directory only: no uploads, no deletes |
+| Backrest restic password (`restic key add`, PR 2; also used by the Quantum UI, PR 5) | password manager; `@backrest/secrets/restic-password` on the server, copied to `@restic-mount/secrets/restic-password` (PR 5 bootstrap) | decrypt and read the repository through the sub-account; revocable with `restic key remove` |
 | Smoke-test key (PR 1 only) | server, temporarily | full SFTP; removed from the box after the smoke test |
 
 A compromised server can still **read** the backups (it needs a restic key to write them) — append-only protects against deletion, not disclosure.
@@ -420,30 +421,22 @@ Acceptance: the timer runs and the journal shows PASS; a deliberately corrupted 
 - `etc/filebrowser/config.yaml`: repo-managed, mounted read-only. OIDC against Pocket ID (password login disabled → redirect), `http.trustProxyHeaders: true` so the callback derived from the request URL stays `https://backups.yetenol.de/api/auth/oidc/callback` behind Traefik, `scopes` includes `groups` (Pocket ID requirement), `adminGroup: admins`.
 - `etc/pocket-id/clients/backups.json`: **new** client `backups` (the PR 3 `restore` client is untouched), callback `https://backups.yetenol.de/api/auth/oidc/callback`, secret variable `FB_OIDC_CLIENT_SECRET` in `@pocket-id/secrets/clients/backups.env`; `wysecloud-pocket-id-apply` creates the client, writes the secret and restarts `filebrowser.service`.
 - New subvolumes via `usr/local/lib/wysecloud/setup/{restic-mount,filebrowser}`: `@restic-mount/secrets` (backed up; **copies** of the Backrest UI's two secret files — shared key material, own files), `@restic-mount-cache/{mount,cache}` (not backed up — a `*-cache` subvolume, so `wysecloud-backup` never snapshots the FUSE mount), `@filebrowser/data` (nocow SQLite). Both units stay dormant until `/etc/wysecloud/backups.env` exists (`ConditionPathExists`).
+- `usr/local/bin/wysecloud-quantum-bootstrap`: **one-off script** (delete it together with removing the Backrest UI later) that copies the deployed Backrest credentials into this service's own files — called from `setup/restic-mount` through a guarded hook, idempotent (creates only what is missing, never overwrites). Both new units get `RestartSec=15` so first-deploy races (the concurrent `wysecloud-pocket-id-apply` client-secret creation, transient SFTP failures) retry gently instead of hitting the systemd start limit while nobody can SSH.
 - Nothing of PR 3 is modified or deleted: `backrest.container`, `oauth2-proxy.container`, `etc/backrest/config.json`, `setup/backrest`, `backrest.env.example`, `restore.json`, `restore.yml` all stay as they are.
 
-Manual steps after merge:
+**Bring-up at merge — no SSH needed** (prerequisite: the PR 3 Backrest UI is deployed, it is the credential source). The sync installs the new files, runs the setups — which create the subvolumes and call the one-off `wysecloud-quantum-bootstrap` from `setup/restic-mount` — and only then restarts the quadlets, so by restart time the units' `ConditionPathExists` passes:
 
-1. The sync has created the new subvolumes and run the new setups. Copy (not move) the two secrets over — same key material, own files:
+- the bootstrap copies `@backrest/secrets/{restic-password,id_ed25519}` → `@restic-mount/secrets/` (`cp -a`, modes preserved), writes `/etc/wysecloud/backups.env` from `backrest.env` (`BACKREST_REPO_URI=` → `RESTIC_REPOSITORY=`, mode 0644) and copies `backrest-known_hosts` → `backups-known_hosts` — each only if missing, never overwriting;
+- `wysecloud-pocket-id-apply` (triggered by the new `backups.json`) creates the `backups` client and writes `FB_OIDC_CLIENT_SECRET` into `@pocket-id/secrets/clients/backups.env`, concurrently with the sync;
+- the sync restarts `restic-mount.service`/`filebrowser.service`; `filebrowser` retries every 15s (`RestartSec=15`) until the client secret file exists.
 
-   ```sh
-   sudo cp -a /var/mnt/data/@backrest/secrets/restic-password /var/mnt/data/@backrest/secrets/id_ed25519 \
-     /var/mnt/data/@restic-mount/secrets/
-   ```
+The bootstrap is idempotent and runs again on later boots via `setup/restic-mount` — once everything exists it is a no-op. **It is a one-off**: when the Backrest UI is removed (revert PR 3), delete `usr/local/bin/wysecloud-quantum-bootstrap` in the same change; the guarded hook in `setup/restic-mount` then no-ops (drop those lines too if you like).
 
-2. Write the manual config files (same values as the Backrest UI's):
-
-   ```sh
-   sudo sed 's/^BACKREST_REPO_URI=/RESTIC_REPOSITORY=/' /etc/wysecloud/backrest.env \
-     | sudo install -m 0644 /dev/stdin /etc/wysecloud/backups.env
-   sudo cp -a /etc/wysecloud/backrest-known_hosts /etc/wysecloud/backups-known_hosts
-   ```
-
-3. `wysecloud-pocket-id-apply` picks up the new `backups.json` (path unit): it creates the client and writes `FB_OIDC_CLIENT_SECRET` into `@pocket-id/secrets/clients/backups.env`.
-4. Start the units: `sudo systemctl start restic-mount.service filebrowser.service`.
+Manual fallback (Backrest not deployed, or after a reinstall, where `/etc/wysecloud/*.env` was lost with the SSD): write the files by hand from the password manager — `backups.env` with `RESTIC_REPOSITORY=sftp:…` (see `etc/wysecloud/backups.env.example`), `backups-known_hosts` (the box's port 22 host key), the two secrets into `@restic-mount/secrets/` (mode 0600) — then `sudo systemctl start restic-mount.service filebrowser.service`. After a reinstall, restoring `backrest.env` and running `sudo /usr/local/bin/wysecloud-quantum-bootstrap` once does the same automatically.
 
 Acceptance:
 
+- Bring-up needed no SSH: after the merge sync both units are `active` (`systemctl is-active restic-mount.service filebrowser.service`) — verify whenever you next have a session.
 - `findmnt -o TARGET,PROPAGATION /var/mnt/data` shows `shared` — otherwise the FUSE mount cannot propagate to the host and filebrowser sees an empty directory; stop and solve that first.
 - `journalctl -u restic-mount` shows `Now serving the repository at /mnt/restic` (index load over SFTP takes minutes on a cold cache; `TimeoutStartSec=900`), and `sudo ls /var/mnt/data/@restic-mount-cache/mount/snapshots` lists the snapshots **on the host** (propagation proof).
 - https://backups.yetenol.de redirects to Pocket ID; a user in `admins` gets in, sees the snapshot tree, can download a file; upload/delete are refused. A user not in `admins` is refused by Pocket ID. The Backrest UI on https://restore.yetenol.de still works unchanged.

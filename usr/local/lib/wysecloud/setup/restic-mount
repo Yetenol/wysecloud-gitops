@@ -21,3 +21,13 @@ subvol "$SV"
 subvol "$DATA/@restic-mount-cache"
 install -d -m 0700 "$SV/secrets"
 mkdir -p "$DATA/@restic-mount-cache/mount" "$DATA/@restic-mount-cache/cache"
+
+# One-off remote bring-up (docs/backup.md, PR 5): copy the deployed Backrest
+# UI's credentials into this service's own files, so merging PR 5 needs no
+# SSH - the sync runs this setup before it restarts the quadlets, and the
+# units' ConditionPathExists passes once the env file exists. Guarded:
+# deleting usr/local/bin/wysecloud-quantum-bootstrap (done together with
+# removing the Backrest UI, revert PR 3) turns this into a no-op.
+if [ -x /usr/local/bin/wysecloud-quantum-bootstrap ]; then
+  /usr/local/bin/wysecloud-quantum-bootstrap
+fi

@@ -1,0 +1,62 @@
+#!/bin/bash
+# ONE-OFF bootstrap for the Filebrowser Quantum browse UI (docs/backup.md,
+# PR 5): copies the credentials of the deployed Backrest UI (PR 3) into this
+# service's own files, so merging PR 5 brings Quantum up without SSH. Called
+# from usr/local/lib/wysecloud/setup/restic-mount through a guarded hook -
+# delete this script together with removing the Backrest UI (revert PR 3) and
+# the hook becomes a no-op. Idempotent: creates only what is missing, never
+# overwrites, so the repeated runs at later boots are no-ops. Runs as root.
+#
+# Sources (deployed Backrest UI)          Destinations (Quantum, PR 5)
+#   @backrest/secrets/restic-password  ->   @restic-mount/secrets/restic-password
+#   @backrest/secrets/id_ed25519       ->   @restic-mount/secrets/id_ed25519
+#   /etc/wysecloud/backrest.env        ->   /etc/wysecloud/backups.env
+#                                           (BACKREST_REPO_URI= -> RESTIC_REPOSITORY=)
+#   /etc/wysecloud/backrest-known_hosts ->  /etc/wysecloud/backups-known_hosts
+#
+# The Pocket ID client secret is NOT copied: wysecloud-pocket-id-apply creates
+# the separate `backups` client and its secret by itself (new backups.json).
+# Paths are env-overridable for testing.
+set -euo pipefail
+
+DATA=${DATA:-/var/mnt/data}
+SRC_SECRETS=${BACKREST_SECRETS:-$DATA/@backrest/secrets}
+DEST_SECRETS=${RESTIC_MOUNT_SECRETS:-$DATA/@restic-mount/secrets}
+SRC_ENV=${BACKREST_ENV:-/etc/wysecloud/backrest.env}
+DEST_ENV=${BACKUPS_ENV:-/etc/wysecloud/backups.env}
+SRC_KH=${BACKREST_KNOWN_HOSTS:-/etc/wysecloud/backrest-known_hosts}
+DEST_KH=${BACKUPS_KNOWN_HOSTS:-/etc/wysecloud/backups-known_hosts}
+
+log() { echo "wysecloud-quantum-bootstrap: $*" >&2; }
+
+# Without the deployed Backrest UI there is nothing to copy; Quantum stays
+# dormant (ConditionPathExists on the env file) until the files are written
+# by hand (docs/backup.md PR 5, manual fallback).
+[ -f "$SRC_ENV" ] || { log "$SRC_ENV not found - Backrest UI not deployed? nothing to do"; exit 0; }
+
+for f in restic-password id_ed25519; do
+  [ -e "$DEST_SECRETS/$f" ] && continue
+  if [ ! -e "$SRC_SECRETS/$f" ]; then
+    log "warning: $SRC_SECRETS/$f missing, skipping $f"
+    continue
+  fi
+  cp -a "$SRC_SECRETS/$f" "$DEST_SECRETS/$f"
+  log "copied $f"
+done
+
+if [ ! -e "$DEST_ENV" ]; then
+  tmp=$(mktemp)
+  sed 's/^BACKREST_REPO_URI=/RESTIC_REPOSITORY=/' "$SRC_ENV" > "$tmp"
+  if grep -q '^RESTIC_REPOSITORY=.' "$tmp"; then
+    install -m 0644 "$tmp" "$DEST_ENV"
+    log "wrote $DEST_ENV"
+  else
+    log "warning: no BACKREST_REPO_URI= line in $SRC_ENV - $DEST_ENV not written"
+  fi
+  rm -f "$tmp"
+fi
+
+if [ ! -e "$DEST_KH" ] && [ -e "$SRC_KH" ]; then
+  cp -a "$SRC_KH" "$DEST_KH"
+  log "copied $(basename "$DEST_KH")"
+fi

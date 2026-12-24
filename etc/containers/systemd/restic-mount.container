@@ -64,6 +64,10 @@ Notify=healthy
 
 [Service]
 Restart=always
+# Transient Storage Box/SFTP failures must not exhaust the systemd start
+# limit within seconds while nobody can SSH (docs/backup.md PR 5); spaced
+# wider than the 10s start-limit window, retries continue regardless.
+RestartSec=15
 # Index load over SFTP can take minutes on a cold cache
 TimeoutStartSec=900
 

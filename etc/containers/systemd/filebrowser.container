@@ -51,6 +51,12 @@ AutoUpdate=registry
 
 [Service]
 Restart=always
+# First deploy races wysecloud-pocket-id-apply creating the client secret
+# (EnvironmentFile above): retry gently every 15s instead of hitting the
+# systemd start limit within seconds, while nobody can SSH (docs/backup.md
+# PR 5). Spaced wider than the 10s start-limit window, so retries continue
+# until the secret file exists.
+RestartSec=15
 TimeoutStartSec=300
 
 [Install]
