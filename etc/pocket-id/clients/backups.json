@@ -4,7 +4,7 @@
   "logoUrl": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/filebrowser-quantum.svg",
   "darkLogoUrl": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/filebrowser-quantum-light.svg",
   "isPublic": false,
-  "pkceEnabled": true,
+  "pkceEnabled": false,
   "launchURL": "https://backups.yetenol.de",
   "callbackURLs": ["https://backups.yetenol.de/api/auth/oidc/callback"],
   "allowedGroups": ["admins"],
