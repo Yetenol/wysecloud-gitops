@@ -1,0 +1,16 @@
+{
+  "id": "backups",
+  "name": "Filebrowser Quantum",
+  "logoUrl": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/filebrowser-quantum.svg",
+  "darkLogoUrl": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/filebrowser-quantum-light.svg",
+  "isPublic": false,
+  "pkceEnabled": true,
+  "launchURL": "https://backups.yetenol.de",
+  "callbackURLs": ["https://backups.yetenol.de/api/auth/oidc/callback"],
+  "allowedGroups": ["admins"],
+  "secret": {
+    "file": "/var/mnt/data/@pocket-id/secrets/clients/backups.env",
+    "variable": "FB_OIDC_CLIENT_SECRET",
+    "restart": "filebrowser.service"
+  }
+}

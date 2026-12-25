@@ -1,0 +1,58 @@
+# Filebrowser Quantum on https://backups.yetenol.de (docs/backup.md, PR 5) —
+# an alternative browse UI next to the Backrest UI on restore.yetenol.de
+# (PR 3), with its own vhost, Pocket ID client and config. Mounted read-only
+# into the filebrowser container (FILEBROWSER_CONFIG=/etc/filebrowser/config.yaml).
+# String values may reference process environment variables (${VAR}); the OIDC
+# client secret comes from @pocket-id/secrets/clients/backups.env via the
+# quadlet's EnvironmentFile. Verified against image 2.0-stable (v2.0.2).
+http:
+  port: 80
+  # Behind Traefik: trust its X-Forwarded-Proto/-Host so the OIDC callback
+  # registers as https://backups.yetenol.de (Quantum derives the callback
+  # from the request URL, not from an externalUrl setting).
+  trustProxyHeaders: true
+server:
+  cacheDir: /home/filebrowser/data/cache
+  sources:
+    # The decrypted restic repository: restic-mount's FUSE mount,
+    # bind-mounted read-only at /mnt/restic (restic-mount.container).
+    - path: /mnt/restic
+      name: "Restic backups"
+      config:
+        # Every user Pocket ID lets sign in (the backups client's
+        # allowedGroups) gets this source, on create and on every startup.
+        defaultEnabled: true
+        # Browse and download only, in the UI, WebDAV and the API. The FUSE
+        # mount is read-only at the kernel level as well, so writes fail
+        # even if this flag were ignored.
+        readOnly: true
+        rules:
+          # Global viewable rule: disables indexing for the source while
+          # keeping it browsable. A full index walk would read the whole
+          # repository through the FUSE mount and SFTP to the Storage Box;
+          # without an index, listings are live reads. (Quantum v2 docs,
+          # "Conditional rules → Disable indexing".)
+          - folderPath: "/"
+            viewable: true
+auth:
+  methods:
+    # OIDC only: unauthenticated visitors are redirected to Pocket ID.
+    password:
+      enabled: false
+    oidc:
+      enabled: true
+      clientId: backups
+      clientSecret: ${FB_OIDC_CLIENT_SECRET}
+      issuerUrl: https://auth.yetenol.de
+      # Pocket ID requires the groups scope to emit the groups claim.
+      scopes: "openid email profile groups"
+      userIdentifier: preferred_username
+      # Members of this Pocket ID group get Quantum admin rights. Caveat
+      # (gtsteffaniak/filebrowser#2910): the docs say Pocket ID emits the
+      # group's friendly name, but reporters found the group *name* works.
+      # The admins group's name is "admins" (friendlyName "Admins"); if
+      # admin rights do not materialize, try the other spelling and delete
+      # @filebrowser/data/database.sqlite so groups re-sync on next login.
+      adminGroup: admins
+frontend:
+  name: "wysecloud backups"

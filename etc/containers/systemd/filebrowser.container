@@ -1,0 +1,63 @@
+[Unit]
+Description=Filebrowser Quantum web UI for the offsite restic backups (https://backups.yetenol.de, Pocket ID sign-in)
+RequiresMountsFor=/var/mnt/data
+# Creates @filebrowser/data: /usr/local/lib/wysecloud/setup/filebrowser
+Requires=wysecloud-setup@filebrowser.service
+After=wysecloud-setup@filebrowser.service
+# The browsable tree is restic-mount's FUSE mount; start after it so the
+# source directory is populated. Quantum lists live (indexing is disabled
+# in its config), so a later (re)mount needs no restart of this unit.
+After=restic-mount.service
+# Dormant until the manual config exists (docs/backup.md, PR 5), like
+# restic-mount.service itself. Independent of the Backrest UI on
+# restore.yetenol.de (PR 3), which keeps its own units and config.
+ConditionPathExists=/etc/wysecloud/backups.env
+
+[Container]
+Image=ghcr.io/gtsteffaniak/filebrowser:2.0-stable
+ContainerName=filebrowser
+Network=proxy.network
+# Runs as root: restic's FUSE mount has no allow_other option, so only the
+# mounting user (root in restic-mount) can read it — the image's default
+# uid 1000 gets EACCES on the mount (verified, docs/backup.md PR 5). The
+# other quadlets on this host run as root too; the UI itself is read-only
+# (etc/filebrowser/config.yaml) and behind Pocket ID.
+User=root
+# Served by Traefik on https://backups.yetenol.de, route in
+# traefik/dynamic/backups.yml. Port 80 is the image default.
+# Repo-managed config, mounted read-only (etc/filebrowser/config.yaml):
+# source = the restic FUSE mount, OIDC against Pocket ID, indexing off.
+Environment=FILEBROWSER_CONFIG=/etc/filebrowser/config.yaml
+Volume=/etc/filebrowser/config.yaml:/etc/filebrowser/config.yaml:ro
+# FB_OIDC_CLIENT_SECRET of the backups client in Pocket ID, written by
+# wysecloud-pocket-id-apply (pocket-id/clients/backups.json)
+EnvironmentFile=/var/mnt/data/@pocket-id/secrets/clients/backups.env
+# SQLite database and cache (nocow directory, see setup/filebrowser)
+Volume=/var/mnt/data/@filebrowser/data:/home/filebrowser/data
+# The decrypted restic repository: read-only bind of restic-mount's FUSE
+# mount (shared propagation, see restic-mount.container)
+Volume=/var/mnt/data/@restic-mount-cache/mount:/mnt/restic:ro
+# label=disable (via PodmanArgs, the portable quadlet key): reading the FUSE
+# mount across containers needs it (SELinux would otherwise deny the
+# cross-container reads); same as restic-mount.
+PodmanArgs=--security-opt label=disable
+# The image ships curl and its own /health check on port 80
+HealthCmd=curl -sf -o /dev/null http://127.0.0.1:80/health
+HealthInterval=30s
+HealthStartupCmd=curl -sf -o /dev/null http://127.0.0.1:80/health
+HealthStartupInterval=2s
+Notify=healthy
+AutoUpdate=registry
+
+[Service]
+Restart=always
+# First deploy races wysecloud-pocket-id-apply creating the client secret
+# (EnvironmentFile above): retry gently every 15s instead of hitting the
+# systemd start limit within seconds, while nobody can SSH (docs/backup.md
+# PR 5). Spaced wider than the 10s start-limit window, so retries continue
+# until the secret file exists.
+RestartSec=15
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,18 @@
+# Filebrowser Quantum on https://backups.yetenol.de (docs/backup.md, PR 5) —
+# an alternative to the Backrest UI on restore.yetenol.de (PR 3, route in
+# restore.yml, untouched). Quantum does the Pocket ID sign-in itself (OIDC
+# client backups in etc/pocket-id/clients/backups.json); no oauth2-proxy.
+# Traefik reaches filebrowser by its container name over proxy.network;
+# Quantum trusts Traefik's X-Forwarded-* headers (http.trustProxyHeaders
+# in etc/filebrowser/config.yaml), so the OIDC callback stays https.
+http:
+  routers:
+    backups:
+      rule: Host(`backups.yetenol.de`)
+      entryPoints: [websecure]
+      service: backups
+  services:
+    backups:
+      loadBalancer:
+        servers:
+          - url: http://filebrowser:80

@@ -1,0 +1,75 @@
+[Unit]
+Description=restic FUSE mount of the offsite repository, read-only (feeds Filebrowser Quantum on https://backups.yetenol.de)
+RequiresMountsFor=/var/mnt/data
+# Creates @restic-mount/secrets and @restic-mount-cache (mountpoint + cache):
+# /usr/local/lib/wysecloud/setup/restic-mount
+Requires=wysecloud-setup@restic-mount.service
+After=wysecloud-setup@restic-mount.service
+# Dormant until the manual config exists (docs/backup.md, PR 5):
+# /etc/wysecloud/backups.env (RESTIC_REPOSITORY) plus the hand-copied
+# secrets in @restic-mount/secrets (restic-password, id_ed25519)
+ConditionPathExists=/etc/wysecloud/backups.env
+
+[Container]
+# Same digest-pinned image as wysecloud-offsite; it ships restic, fusermount
+# and openssh-client (alpine packages fuse + openssh-client), so
+# `restic mount` works inside the container. Pinned by digest like the
+# offsite script: bump it in a PR, together with wysecloud-offsite.
+Image=docker.io/restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+ContainerName=restic-mount
+# FUSE in a rootful container: the device plus SYS_ADMIN for the mount
+# call. label=disable (via PodmanArgs, the portable quadlet key), like
+# wysecloud-offsite's restic runs: SELinux would otherwise deny the
+# container's mount and the cross-container reads.
+AddDevice=/dev/fuse
+AddCapability=SYS_ADMIN
+PodmanArgs=--security-opt label=disable
+# The mountpoint is a bind mount with shared propagation: the FUSE mount
+# created inside this container propagates to the host path and becomes
+# visible to the filebrowser container, which bind-mounts the same path
+# read-only. Requires /var/mnt/data to be a shared mount (systemd default;
+# verified with findmnt, see docs/backup.md PR 5 acceptance). The subvolume
+# is a *-cache one, so wysecloud-backup never snapshots the mount.
+Volume=/var/mnt/data/@restic-mount-cache/mount:/mnt/restic:shared
+# restic cache (indexes, snapshots), in a subvolume that is not backed up
+Volume=/var/mnt/data/@restic-mount-cache/cache:/cache
+# Secrets (mode 0600), copied by hand from @backrest/secrets (docs/backup.md
+# PR 5): the same restic key and read-only sub-account SSH key the Backrest
+# UI uses — shared key material, own files, so this unit does not depend on
+# @backrest existing.
+Volume=/var/mnt/data/@restic-mount/secrets:/secrets:ro
+# The box's port 22 host key, verified against Hetzner's published
+# fingerprints (manual file, copied from backrest-known_hosts)
+Volume=/etc/wysecloud/backups-known_hosts:/known_hosts:ro
+# RESTIC_REPOSITORY: full restic URI through the read-only Storage Box
+# sub-account, written by hand (etc/wysecloud/backups.env.example)
+EnvironmentFile=/etc/wysecloud/backups.env
+Environment=RESTIC_PASSWORD_FILE=/secrets/restic-password
+Environment=RESTIC_CACHE_DIR=/cache
+# Read-only browse mount, served in the foreground. --no-lock: the
+# sub-account is read-only, so no lock files can be created (the same flag
+# the Backrest repo entry uses; both UIs can read concurrently with each
+# other and with the nightly upload). The sftp.args match the verified
+# Backrest flags. restic mount refreshes the snapshot list on its own: new
+# nightly snapshots appear within about a minute, no remount needed
+# (verified with restic 0.20.0, docs/backup.md PR 5).
+Exec=-o "sftp.args=-F /dev/null -i /secrets/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/known_hosts -o StrictHostKeyChecking=yes" --no-lock mount /mnt/restic
+# Ready when the FUSE mount is up. restic loads all indexes before
+# mounting, which takes minutes over SFTP on a cold cache.
+HealthCmd=test -d /mnt/restic/snapshots
+HealthInterval=30s
+HealthStartupCmd=test -d /mnt/restic/snapshots
+HealthStartupInterval=5s
+Notify=healthy
+
+[Service]
+Restart=always
+# Transient Storage Box/SFTP failures must not exhaust the systemd start
+# limit within seconds while nobody can SSH (docs/backup.md PR 5); spaced
+# wider than the 10s start-limit window, retries continue regardless.
+RestartSec=15
+# Index load over SFTP can take minutes on a cold cache
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target

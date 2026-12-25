@@ -1,0 +1,13 @@
+# shellcheck shell=bash
+# Sourced by wysecloud-setup (helpers and $SV are defined there).
+#   @filebrowser/           snapshotted and backed up
+#     data/                 Filebrowser Quantum's SQLite database (users,
+#                           group map) and cache; nocow like the other
+#                           databases. Regenerable in principle (OIDC users
+#                           are recreated on first login), backed up because
+#                           it is small.
+# The OIDC client secret is in @pocket-id/secrets/clients/backups.env.
+# The browsed files are not stored here: they are restic-mount's FUSE
+# mount, bind-mounted read-only into the container.
+subvol "$SV"
+nocow "$SV/data"
