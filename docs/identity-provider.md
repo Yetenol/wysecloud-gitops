@@ -138,10 +138,16 @@ Fully independent of the Backrest setup: own vhost, client, config and
 subvolumes; only the restic key material and the read-only sub-account are
 shared (copied files, see docs/backup.md PR 5).
 
-- **Client**: `etc/pocket-id/clients/backups.json`, confidential with PKCE,
-  callback `https://backups.yetenol.de/api/auth/oidc/callback`, for `admins`
-  only. Who may sign in is decided entirely by Pocket ID (the client's
-  allowed groups).
+- **Client**: `etc/pocket-id/clients/backups.json`, confidential, **without
+  PKCE** (`pkceEnabled: false`) — Quantum's OIDC client sends no
+  `code_challenge` (verified in its source, `backend/internal/web/oidc.go`;
+  unlike Miniflux and oauth2-proxy, which do PKCE). With PKCE required,
+  Pocket ID rejects the authorize request ("client requires PKCE,
+  code_challenge missing") and Quantum's callback then fails the token
+  exchange with `invalid_grant` — fixed in the PR that introduced this
+  client. Callback `https://backups.yetenol.de/api/auth/oidc/callback`, for
+  `admins` only. Who may sign in is decided entirely by Pocket ID (the
+  client's allowed groups).
 - **Secrets**: the client secret is written by `wysecloud-pocket-id-apply`
   into `@pocket-id/secrets/clients/backups.env` (`FB_OIDC_CLIENT_SECRET`),
   which the quadlet passes to Quantum as an environment variable;
