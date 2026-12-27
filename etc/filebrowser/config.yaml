@@ -4,7 +4,8 @@
 # into the filebrowser container (FILEBROWSER_CONFIG=/etc/filebrowser/config.yaml).
 # String values may reference process environment variables (${VAR}); the OIDC
 # client secret comes from @pocket-id/secrets/clients/backups.env via the
-# quadlet's EnvironmentFile. Verified against image 2.0-stable (v2.0.2).
+# quadlet's EnvironmentFile. Verified against image 2.0-stable (v2.0.2); the
+# quadlet now tracks `2-stable`, so re-verify this config after a minor bump.
 http:
   port: 80
   # Behind Traefik: trust its X-Forwarded-Proto/-Host so the OIDC callback
