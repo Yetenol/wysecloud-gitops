@@ -14,7 +14,10 @@ After=restic-mount.service
 ConditionPathExists=/etc/wysecloud/backups.env
 
 [Container]
-Image=ghcr.io/gtsteffaniak/filebrowser:2.0-stable
+# 2-stable follows the current stable minor line: the previous 2.0-stable tag
+# froze at 2.0.x, so podman-auto-update never saw new releases. Minor bumps now
+# land via the nightly auto-update; re-check docs/backup.md PR 5 caveats after one.
+Image=ghcr.io/gtsteffaniak/filebrowser:2-stable
 ContainerName=filebrowser
 Network=proxy.network
 # Runs as root: restic's FUSE mount has no allow_other option, so only the
