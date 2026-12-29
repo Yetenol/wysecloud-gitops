@@ -21,6 +21,8 @@ bootstrap/check.sh
 jj git push --named miniflux=@
 ```
 
+The auth suite in [`test/`](test/README.md) runs the real services with the repo's config and drives real Pocket ID sign-in flows: `bats -r test/` (needs bats in addition to Podman). CI runs both.
+
 Units go in `etc/systemd/system/` and scripts in `usr/local/bin/`; enable a unit by listing it in [`50-wysecloud.preset`](etc/systemd/system-preset/50-wysecloud.preset). Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced: the user and its SSH key, the network keyfile in `bootstrap/files/` and the timezone. A wrong push there could lock the server out, so apply those changes by hand or reinstall.
 
 **Add a service**: a merge is enough, no SSH or reboot needed.
