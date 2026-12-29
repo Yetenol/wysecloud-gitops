@@ -9,25 +9,59 @@
 
 Home server `wysecloud` as code: Fedora CoreOS running Podman quadlets. `etc/` and `usr/local/` are synced to the server as soon as a merge to `main` lands (see [Event-based updates](#event-based-updates)), systemd units and which of them are enabled included; `bootstrap/` builds the install config from them. Data and secrets live on the USB data disk, so the SSD can be reinstalled without a restore. The repo is public: never commit secrets.
 
-## Configure the server
+## Develop locally
 
-Edit `etc/`, check locally (needs only Podman) and merge through a pull request; `main` accepts only PRs that passed CI. The example uses [Jujutsu](https://jj-vcs.github.io/jj/); plain git works just as well.
+**Prerequisites**
+
+- [Podman](https://podman.io) — the only runtime needed; every check tool runs in a container
+- [bats](https://bats-core.readthedocs.io) — for the auth test suite
+- Optional: [Jujutsu](https://jj-vcs.github.io/jj/) for the branch workflow below; plain git works just as well
+
+**Check**: build and validate the install config, the quadlets, the firewall and the shell scripts — the same script CI runs, needs only Podman:
+
+```sh
+bootstrap/check.sh
+```
+
+**Test**: the auth suite in [`test/`](test/README.md) runs the real services with the repo's config and drives real Pocket ID sign-in flows (needs bats in addition to Podman). CI runs both checks and tests.
+
+```sh
+bats -r test/
+```
+
+**Configure**: units go in `etc/systemd/system/`, quadlets in `etc/containers/systemd/` and scripts in `usr/local/bin/`; enable a unit by listing it in [`50-wysecloud.preset`](etc/systemd/system-preset/50-wysecloud.preset). Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced: the user and its SSH key, the network keyfile in `bootstrap/files/` and the timezone. A wrong push there could lock the server out, so apply those changes by hand or reinstall.
+
+**Add a service**: a merge is enough, no SSH or reboot needed.
+
+- **Data and secrets** go in a `@<name>` subvolume on the data disk. Describe it in `usr/local/lib/wysecloud/setup/<name>`, as the existing services do. The snippet creates the subvolume, its directories and its generated secrets, but only what is missing. Give each of the service's quadlets `Requires=` and `After=wysecloud-setup@<name>.service`. When the sync starts the new service, the setup runs first; it also runs at every boot.
+- **Backups**: `wysecloud-backup` snapshots every top-level subvolume, and `wysecloud-offsite` copies the snapshots. A subvolume named `@<name>-cache` is left out: use it for anything that can be regenerated.
+- **Web address**: to serve the service on `https://<name>.yetenol.de`, add `Network=proxy.network` to the quadlet and a route file `etc/traefik/dynamic/<name>.yml`, as Immich does. No port to open and no new certificate needed (see [docs/reverse-proxy.md](docs/reverse-proxy.md)).
+- **Pocket ID sign-in**: a confidential client gets its secret file in `@pocket-id/secrets/clients/` (see [docs/identity-provider.md](docs/identity-provider.md)).
+
+## Integrate and deploy
+
+Push to a feature branch — CI runs `bootstrap/check.sh` and the bats suite, and `main` accepts only PRs that passed CI; you find test results or failure details on the [Pull Request](https://github.com/Yetenol/wysecloud-gitops/pulls). A merge to `main` deploys by itself: the GitHub webhook queues `wysecloud-gitops-sync` on the server, which fetches the repo and applies it (see [Event-based updates](#event-based-updates)). Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced — apply those changes by hand or reinstall. The example uses [Jujutsu](https://jj-vcs.github.io/jj/); plain git works just as well.
 
 ```sh
 # setup: brew install jj gh; jj git init --colocate; jj bookmark track main@origin
 jj git fetch
 jj new main -m "Add Miniflux"
 bootstrap/check.sh
+bats -r test/
 jj git push --named miniflux=@
 ```
 
-Units go in `etc/systemd/system/` and scripts in `usr/local/bin/`; enable a unit by listing it in [`50-wysecloud.preset`](etc/systemd/system-preset/50-wysecloud.preset). Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced: the user and its SSH key, the network keyfile in `bootstrap/files/` and the timezone. A wrong push there could lock the server out, so apply those changes by hand or reinstall.
+## Access production
 
-**Add a service**: a merge is enough, no SSH or reboot needed.
-- **Data and secrets** go in a `@<name>` subvolume on the data disk. Describe it in `usr/local/lib/wysecloud/setup/<name>`, as the existing services do. The snippet creates the subvolume, its directories and its generated secrets, but only what is missing. Give each of the service's quadlets `Requires=` and `After=wysecloud-setup@<name>.service`. When the sync starts the new service, the setup runs first; it also runs at every boot.
-- **Backups**: `wysecloud-backup` snapshots every top-level subvolume, and `wysecloud-offsite` copies the snapshots. A subvolume named `@<name>-cache` is left out: use it for anything that can be regenerated.
-- **Web address**: to serve the service on `https://<name>.yetenol.de`, add `Network=proxy.network` to the quadlet and a route file `etc/traefik/dynamic/<name>.yml`, as Immich does. No port to open and no new certificate needed (see [docs/reverse-proxy.md](docs/reverse-proxy.md)).
-- **Pocket ID sign-in**: a confidential client gets its secret file in `@pocket-id/secrets/clients/` (see [docs/identity-provider.md](docs/identity-provider.md)).
+The server may be accessed through local network ssh with the credential added in install [`config.bu`](bootstrap/config.bu).
+
+```sh
+ssh wysecloud 'systemctl --failed' # anything not running
+ssh wysecloud 'journalctl -u wysecloud-gitops-sync -u "wysecloud-hook@*"' # what the last sync did
+```
+
+- **Services**: the badges above link to each public URL (OpenCloud, Immich, Jellyfin, Miniflux, Pocket ID, Quantum).
+- **Runbooks**: [Backup](docs/backup.md) — [Reverse proxy](docs/reverse-proxy.md) — [Identity provider](docs/identity-provider.md) — [DynDNS](docs/dyndns.md) — [Immich upgrades](docs/immich-upgrading.md) — [Jellyfin](docs/jellyfin.md)
 
 ## Event-based updates
 
