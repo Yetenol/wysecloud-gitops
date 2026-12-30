@@ -9,8 +9,7 @@ After=wysecloud-setup@filebrowser.service
 # in its config), so a later (re)mount needs no restart of this unit.
 After=restic-mount.service
 # Dormant until the manual config exists (docs/backup.md, PR 5), like
-# restic-mount.service itself. Independent of the Backrest UI on
-# restore.yetenol.de (PR 3), which keeps its own units and config.
+# restic-mount.service itself.
 ConditionPathExists=/etc/wysecloud/backups.env
 
 [Container]
