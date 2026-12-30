@@ -1,0 +1,11 @@
+[Unit]
+Description=Provision per-user Filebrowser Quantum scopes from Pocket ID (docs/backup.md PR 6)
+Requires=pocket-id.service filebrowser.service
+After=pocket-id.service filebrowser.service
+# Dormant until the manual files exist, like filebrowser.service itself.
+ConditionPathExists=/etc/wysecloud/backups.env
+ConditionPathExists=/etc/wysecloud/filebrowser-api-token
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/wysecloud-filebrowser-scopes

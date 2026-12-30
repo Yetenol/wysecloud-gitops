@@ -106,8 +106,9 @@ Own vhost, client, config and subvolumes (see docs/backup.md PR 5).
   the authorize request ("client requires PKCE, code_challenge missing") and
   Quantum's callback then fails the token exchange with `invalid_grant` —
   fixed in the PR that introduced this client. Callback
-  `https://backups.yetenol.de/api/auth/oidc/callback`, for `admins` only. Who
-  may sign in is decided entirely by Pocket ID (the client's allowed groups).
+  `https://backups.yetenol.de/api/auth/oidc/callback`, for `admins` and
+  `users`. Who may sign in is decided entirely by Pocket ID (the client's
+  allowed groups).
 - **Secrets**: the client secret is written by `wysecloud-pocket-id-apply`
   into `@pocket-id/secrets/clients/backups.env` (`FB_OIDC_CLIENT_SECRET`),
   which the quadlet passes to Quantum as an environment variable;
@@ -125,6 +126,14 @@ Own vhost, client, config and subvolumes (see docs/backup.md PR 5).
   works — if admin rights do not materialize, try the other spelling
   (`Admins`) and delete `@filebrowser/data/database.sqlite` so the groups
   re-sync on the next login.
+- **Per-user scopes** (docs/backup.md PR 6): the source's `defaultEnabled` is
+  `false` — Quantum grants no access by itself. `wysecloud-filebrowser-scopes`
+  (timer, every 10 min) reconciles each user's scope through Quantum's API:
+  `admins` get `/`, `users` get only their own OpenCloud folder
+  (`snapshots/latest/backup/opencloud/storage/users/users/<uuid>`), the UUID
+  from the user's `opencloud_user_id` custom claim in Pocket ID (set by hand
+  per user). The script authenticates to Quantum with an API token at
+  `/etc/wysecloud/filebrowser-api-token` (manual, mode 0600).
 - Both units (`restic-mount.service`, `filebrowser.service`) stay dormant
   until `/etc/wysecloud/backups.env` exists.
 - Caveat: Pocket ID runs on this server, so in a server-loss disaster this UI

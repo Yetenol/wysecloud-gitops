@@ -13,6 +13,10 @@ Dated snapshot of what has actually been executed — update it as PRs land. All
 username/hostname, which live in the Hetzner Console and the password manager
 (never committed: the repo is public).
 
+- **PR 6 — per-user scopes** (this change, not yet executed): standard users
+  (`users` group) sign in to `backups.yetenol.de` and see only their own
+  OpenCloud folder; `wysecloud-filebrowser-scopes` provisions the scopes from
+  Pocket ID groups and the `opencloud_user_id` custom claim. See [PR 6](#pr-6--per-user-scopes-standard-users-see-only-their-own-opencloud-folder).
 - **2026-12-30 — PR 3 reverted** (this change): the Backrest UI on
   `restore.yetenol.de` and everything that existed only for it are removed —
   `backrest.container`, `oauth2-proxy.container`, `etc/backrest/config.json`,
@@ -321,6 +325,36 @@ Acceptance:
 - Not verifiable outside the host: SELinux behavior of the FUSE mount across containers (`label=disable` on both units, same as `wysecloud-offsite`'s restic runs) and the end-to-end OIDC login against the real Pocket ID.
 
 Rollback: revert the PR — the sync stops and disables `filebrowser.service`/`restic-mount.service` and deletes their files. The new subvolumes and manual files (`backups.env`, `backups-known_hosts`) are left on disk and can be deleted by hand.
+
+## PR 6 — Per-user scopes: standard users see only their own OpenCloud folder
+
+*Stacked on PR 5. Members of the Pocket ID `users` group sign in to `backups.yetenol.de` and see only their own OpenCloud personal folder — `snapshots/latest/backup/opencloud/storage/users/users/<uuid>` — not the whole repository. Admins keep the full view.*
+
+Repo changes:
+
+- `etc/pocket-id/clients/backups.json`: `allowedGroups` is now `["admins", "users"]` — standard users may sign in.
+- `etc/filebrowser/config.yaml`: the source's `defaultEnabled` flips to `false`. Quantum no longer grants the source to everyone at `/`; a user the provisioning script has not handled yet sees **no source at all**, never the whole repository.
+- `usr/local/bin/wysecloud-filebrowser-scopes`: the provisioning script. Runs on `wysecloud-filebrowser-scopes.timer` (every 10 min) and after `filebrowser.service` starts. It reads Pocket ID's users, their groups and their custom claims through the admin API (same `STATIC_API_KEY` pattern as `wysecloud-pocket-id-apply`), then reconciles each Quantum user's scopes through Quantum's API (`PATCH /api/users/{username}`):
+  - member of `admins` → scope `/` on the "Restic backups" source;
+  - member of `users` with an `opencloud_user_id` custom claim → scope `/snapshots/latest/backup/opencloud/storage/users/users/<uuid>` (view + download only);
+  - in neither group, or no UUID claim → the source is removed from their scopes (clears stale access when someone leaves a group).
+- `etc/systemd/system/wysecloud-filebrowser-scopes.{service,timer}` plus a preset entry. The service is dormant until both `/etc/wysecloud/backups.env` and `/etc/wysecloud/filebrowser-api-token` exist (`ConditionPathExists`).
+
+Manual steps after merge:
+
+1. **Quantum API token**: sign in to https://backups.yetenol.de as an admin, create an API token (Settings → API Management), and store it on the server: `sudo install -m 0600 /dev/null /etc/wysecloud/filebrowser-api-token`, then paste the token into the file. Never commit it.
+2. **UUID mapping**: for each standard user, set the `opencloud_user_id` custom claim in Pocket ID (user → Custom claims) to their OpenCloud user UUID — the name of their folder under `storage/users/users/` in the live `@opencloud` subvolume (or in the Quantum admin view of the backup). The UUID is created by OpenCloud at the user's first sign-in, so this is a one-time step per user.
+3. Start the timer: `sudo systemctl start wysecloud-filebrowser-scopes.timer`, then `sudo systemctl start wysecloud-filebrowser-scopes.service` for an immediate first run. Watch `journalctl -u wysecloud-filebrowser-scopes`.
+
+Acceptance:
+
+- A user in `users` with the claim set signs in, lands directly in their own folder, and cannot navigate above it; a file download works.
+- A user in `users` **without** the claim signs in and sees no source (the journal logs why).
+- An admin still sees the entire repository.
+- Removing a user from the `users` group and re-running the service clears their scope.
+- **Verify** that the scope path through the `snapshots/latest` symlink keeps working after a new nightly snapshot: restic updates the `latest` symlink, and Quantum must resolve it at access time, not pin the old snapshot ID. If a user lands in a stale snapshot after a new backup, the scope path needs the snapshot ID resolved differently (e.g. a symlink farm on the host instead of scoping through `latest`).
+
+Rollback: revert the PR. The sync stops and disables the timer and service and deletes their files; `defaultEnabled` returns to `true`, so every user who can sign in sees the whole repository again. The manual files (`filebrowser-api-token`, the Pocket ID custom claims) are left on disk and can be deleted by hand.
 
 ## Deferred: failure alerts
 

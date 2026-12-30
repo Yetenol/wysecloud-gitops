@@ -7,7 +7,7 @@
   "pkceEnabled": false,
   "launchURL": "https://backups.yetenol.de",
   "callbackURLs": ["https://backups.yetenol.de/api/auth/oidc/callback"],
-  "allowedGroups": ["admins"],
+  "allowedGroups": ["admins", "users"],
   "secret": {
     "file": "/var/mnt/data/@pocket-id/secrets/clients/backups.env",
     "variable": "FB_OIDC_CLIENT_SECRET",

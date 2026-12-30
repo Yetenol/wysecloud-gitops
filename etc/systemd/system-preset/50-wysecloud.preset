@@ -14,6 +14,7 @@ enable wysecloud-ddns.socket
 enable wysecloud-ddns-check.timer
 enable wysecloud-pocket-id-apply.service
 enable wysecloud-pocket-id-apply.path
+enable wysecloud-filebrowser-scopes.timer
 enable wysecloud-jellyfin-apply.path
 enable wysecloud-trash-purge.timer
 # Units from the image
