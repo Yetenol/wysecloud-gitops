@@ -33,13 +33,12 @@ PodmanArgs=--security-opt label=disable
 Volume=/var/mnt/data/@restic-mount-cache/mount:/mnt/restic:shared
 # restic cache (indexes, snapshots), in a subvolume that is not backed up
 Volume=/var/mnt/data/@restic-mount-cache/cache:/cache
-# Secrets (mode 0600), copied by hand from @backrest/secrets (docs/backup.md
-# PR 5): the same restic key and read-only sub-account SSH key the Backrest
-# UI uses — shared key material, own files, so this unit does not depend on
-# @backrest existing.
+# Secrets (mode 0600), written by hand from the password manager
+# (docs/backup.md PR 5): the browse-UI restic key and the read-only
+# sub-account SSH key.
 Volume=/var/mnt/data/@restic-mount/secrets:/secrets:ro
 # The box's port 22 host key, verified against Hetzner's published
-# fingerprints (manual file, copied from backrest-known_hosts)
+# fingerprints (manual file)
 Volume=/etc/wysecloud/backups-known_hosts:/known_hosts:ro
 # RESTIC_REPOSITORY: full restic URI through the read-only Storage Box
 # sub-account, written by hand (etc/wysecloud/backups.env.example)
@@ -47,12 +46,10 @@ EnvironmentFile=/etc/wysecloud/backups.env
 Environment=RESTIC_PASSWORD_FILE=/secrets/restic-password
 Environment=RESTIC_CACHE_DIR=/cache
 # Read-only browse mount, served in the foreground. --no-lock: the
-# sub-account is read-only, so no lock files can be created (the same flag
-# the Backrest repo entry uses; both UIs can read concurrently with each
-# other and with the nightly upload). The sftp.args match the verified
-# Backrest flags. restic mount refreshes the snapshot list on its own: new
-# nightly snapshots appear within about a minute, no remount needed
-# (verified with restic 0.20.0, docs/backup.md PR 5).
+# sub-account is read-only, so no lock files can be created; the mount reads
+# concurrently with the nightly upload. restic mount refreshes the snapshot
+# list on its own: new nightly snapshots appear within about a minute, no
+# remount needed (verified with restic 0.20.0, docs/backup.md PR 5).
 Exec=-o "sftp.args=-F /dev/null -i /secrets/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/known_hosts -o StrictHostKeyChecking=yes" --no-lock mount /mnt/restic
 # Ready when the FUSE mount is up. restic loads all indexes before
 # mounting, which takes minutes over SFTP on a cold cache.
