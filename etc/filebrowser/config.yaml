@@ -20,9 +20,12 @@ server:
     - path: /mnt/restic
       name: "Restic backups"
       config:
-        # Every user Pocket ID lets sign in (the backups client's
-        # allowedGroups) gets this source, on create and on every startup.
-        defaultEnabled: true
+        # Not granted automatically: wysecloud-filebrowser-scopes assigns
+        # this source per user through the API — admins get "/", standard
+        # users their own OpenCloud folder (docs/backup.md PR 6). A user the
+        # script has not provisioned yet sees no source at all, never the
+        # whole repository.
+        defaultEnabled: false
         # Browse and download only, in the UI, WebDAV and the API. The FUSE
         # mount is read-only at the kernel level as well, so writes fail
         # even if this flag were ignored.

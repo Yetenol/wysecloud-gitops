@@ -1,0 +1,157 @@
+#!/bin/bash
+# Provision per-user scopes in Filebrowser Quantum from Pocket ID
+# (docs/backup.md PR 6, docs/identity-provider.md).
+#
+# Runs on wysecloud-filebrowser-scopes.timer (every 10 min) and after
+# filebrowser.service starts. For every Pocket ID user that may sign in to
+# the backups client (groups admins/users):
+#
+#   - member of "admins"  -> scope "/" on the "Restic backups" source
+#   - member of "users"   -> scope "/snapshots/latest/backup/opencloud/
+#                             storage/users/users/<opencloud_user_id>",
+#                             the UUID from the user's Pocket ID custom
+#                             claim "opencloud_user_id" (set by hand in the
+#                             Pocket ID web UI: user -> Custom claims)
+#   - no group / no UUID  -> source removed from their scopes (they cannot
+#                             sign in anyway; this also clears stale access
+#                             when a user leaves a group)
+#
+# Quantum users that do not exist in Pocket ID are left alone: Pocket ID
+# rejects their sign-in, and clearing their scopes would lose the mapping
+# if they are re-added later.
+#
+# Authenticates to Pocket ID with STATIC_API_KEY from its env file (same as
+# wysecloud-pocket-id-apply) and to Quantum with an API token the admin
+# creates in Quantum's UI (Settings -> API Management), stored by hand at
+# /etc/wysecloud/filebrowser-api-token (mode 0600, never in the repo). Both
+# containers are reached by their address on proxy.network; Traefik rejects
+# requests with an API key from outside.
+set -euo pipefail
+
+POCKET_ENV=${POCKET_ENV:-/var/mnt/data/@pocket-id/secrets/pocket-id.env}
+FB_TOKEN_FILE=${FB_TOKEN_FILE:-/etc/wysecloud/filebrowser-api-token}
+SOURCE_NAME=${SOURCE_NAME:-"Restic backups"}
+SCOPE_PREFIX=${SCOPE_PREFIX:-"/snapshots/latest/backup/opencloud/storage/users/users"}
+CLAIM_KEY=${CLAIM_KEY:-opencloud_user_id}
+
+log() { echo "$*" >&2; }
+die() { log "$*"; exit 1; }
+
+[ -f "$FB_TOKEN_FILE" ] || die "no $FB_TOKEN_FILE — create an API token in Quantum's UI (Settings -> API Management) and store it there, mode 0600"
+fb_token=$(cat "$FB_TOKEN_FILE")
+[ -n "$fb_token" ] || die "$FB_TOKEN_FILE is empty"
+
+key=$(sed -n 's/^STATIC_API_KEY=//p' "$POCKET_ENV")
+[ -n "$key" ] || die "no STATIC_API_KEY in $POCKET_ENV"
+
+pocket_ip=$(podman inspect pocket-id --format '{{(index .NetworkSettings.Networks "proxy").IPAddress}}' 2>/dev/null) \
+  || die "pocket-id is not running"
+fb_ip=$(podman inspect filebrowser --format '{{(index .NetworkSettings.Networks "proxy").IPAddress}}' 2>/dev/null) \
+  || die "filebrowser is not running"
+POCKET_URL=http://$pocket_ip:1411
+FB_URL=http://$fb_ip:80
+
+headers=$(mktemp)
+trap 'rm -f "$headers"' EXIT
+
+# request <method> <path> [JSON body]: sets CODE and BODY. The active auth
+# header is whatever $headers currently holds; the body goes through stdin,
+# not the command line, so ps does not show it.
+request() {
+  local url=$1 out args=(-sS -g --max-time 20 -X "$2" -w '\n%{http_code}' -H "@$headers")
+  if [ $# -ge 4 ]; then
+    args+=(-H 'Content-Type: application/json' --data-binary @-)
+  fi
+  out=$(printf '%s' "${4:-}" | curl "${args[@]}" "$url$3") || die "$2 $3: request failed"
+  CODE=${out##*$'\n'} BODY=${out%$'\n'*}
+}
+api() {  # like request, but any status other than 2xx is fatal; prints the body
+  request "$@"
+  [[ $CODE == 2* ]] || die "$2 $3: HTTP $CODE: $BODY"
+  printf '%s\n' "$BODY"
+}
+
+# --- wait for both to be healthy --------------------------------------------
+for _ in $(seq 30); do
+  curl -sf -o /dev/null --max-time 2 "$POCKET_URL/healthz" && break
+  sleep 1
+done
+curl -sf -o /dev/null --max-time 2 "$POCKET_URL/healthz" || die "Pocket ID at $POCKET_URL is not healthy"
+for _ in $(seq 30); do
+  curl -sf -o /dev/null --max-time 2 "$FB_URL/health" && break
+  sleep 1
+done
+curl -sf -o /dev/null --max-time 2 "$FB_URL/health" || die "Quantum at $FB_URL is not healthy"
+
+# --- read Pocket ID users, their groups and custom claims -------------------
+printf 'X-API-Key: %s\n' "$key" > "$headers"
+
+declare -A desired_scope=()  # username -> desired scope path ("" = no source)
+declare -A seen=()           # username -> 1 if processed from Pocket ID
+
+while IFS= read -r uid; do
+  [ -n "$uid" ] || continue
+  user=$(api "$POCKET_URL" GET "/api/admin/users/$uid")
+  username=$(jq -r '.username // empty' <<<"$user")
+  [ -n "$username" ] || { log "user $uid: no username, skipped"; continue; }
+  seen[$username]=1
+
+  groups=$(api "$POCKET_URL" GET "/api/admin/users/$uid/groups" | jq -r '.[].name // empty' 2>/dev/null || true)
+
+  if grep -qx 'admins' <<<"$groups"; then
+    desired_scope[$username]="/"
+    log "$username: admins -> scope /"
+    continue
+  fi
+
+  if ! grep -qx 'users' <<<"$groups"; then
+    desired_scope[$username]=''
+    log "$username: not in admins/users -> no source"
+    continue
+  fi
+
+  uuid=$(jq -r --arg k "$CLAIM_KEY" \
+    'first(.customClaims[]? | select(.key == $k) | .value) // empty' <<<"$user")
+  if [ -z "$uuid" ]; then
+    desired_scope[$username]=''
+    log "$username: users group but no $CLAIM_KEY custom claim -> no source (set it in Pocket ID)"
+    continue
+  fi
+
+  desired_scope[$username]="$SCOPE_PREFIX/$uuid"
+  log "$username: users -> scope $SCOPE_PREFIX/$uuid"
+done < <(api "$POCKET_URL" GET "/api/admin/users?pagination[limit]=100" | jq -r '.data[].id')
+
+# --- read Quantum users and reconcile ---------------------------------------
+printf 'Authorization: Bearer %s\n' "$fb_token" > "$headers"
+
+fb_users=$(api "$FB_URL" GET "/api/users")
+
+while IFS= read -r fb_user; do
+  [ -n "$fb_user" ] || continue
+  fb_username=$(jq -r '.username // empty' <<<"$fb_user")
+  [ -n "$fb_username" ] || continue
+
+  # Left alone: not a Pocket ID user we manage
+  [ -n "${seen[$fb_username]:-}" ] || continue
+
+  current=$(jq -r --arg src "$SOURCE_NAME" \
+    'first(.scopes[]? | select(.name == $src) | .scope) // empty' <<<"$fb_user")
+  desired=${desired_scope[$fb_username]:-}
+
+  [ "$current" = "$desired" ] && continue
+
+  if [ -z "$desired" ]; then
+    payload=$(jq -c --arg src "$SOURCE_NAME" \
+      '{scopes: [.scopes[]? | select(.name != $src)]}' <<<"$fb_user")
+    log "$fb_username: removing source (was scope '$current')"
+  else
+    payload=$(jq -nc --arg src "$SOURCE_NAME" --arg scope "$desired" \
+      '{scopes: [{name: $src, scope: $scope, permissions: {view: true, download: true, modify: false, create: false, delete: false}}]}')
+    log "$fb_username: scope '$current' -> '$desired'"
+  fi
+
+  api "$FB_URL" PATCH "/api/users/$fb_username" "$payload" >/dev/null
+done < <(jq -c 'if type == "array" then .[] else (.data // [])[] end' <<<"$fb_users")
+
+log "done: ${#seen[@]} Pocket ID users processed"
