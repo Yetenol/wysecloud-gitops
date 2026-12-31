@@ -1,7 +1,10 @@
 #!/bin/bash
 # shellcheck shell=bash
-# Test fixture for test/: a real Pocket ID and a real Filebrowser Quantum,
-# wired with this repo's own files, plus scripted OIDC login flows.
+# Shared fixture for test/: a real Pocket ID as the identity provider, with
+# this repo's own etc/pocket-id/ applied by the repo's own
+# wysecloud-pocket-id-apply and test users seeded through the admin API.
+# Service stacks are NOT started here — test/lib/quadlet-up.sh <name> starts
+# any service from its quadlet against this fixture (see test/README.md).
 #
 # Design (see test/README.md):
 # - All containers run with --network host, so "localhost" means the same
@@ -9,11 +12,14 @@
 #   Linux CI, WSL and podman machine.
 # - Pocket ID gets APP_URL=http://localhost:1411 ("localhost" is a valid
 #   WebAuthn RPID; an IP address is not) and otherwise mirrors the production
-#   env of etc/containers/systemd/pocket-id.container.
-# - etc/pocket-id/ and etc/filebrowser/config.yaml are copied to a temp dir
-#   and only their URLs and secret paths are rewritten to the test addresses
-#   ("test mode"); every other field — pkceEnabled, allowedGroups, scopes,
-#   adminGroup — is used verbatim, so a config bug in the repo fails the test.
+#   env of etc/containers/systemd/pocket-id.container. The port must match
+#   what test/lib/routemap.sh derives for pocket-id from the traefik route
+#   (pocket-id.yml); the host-side healthz check below fails loudly if they
+#   ever diverge.
+# - etc/pocket-id/ is copied to the state dir and only its URLs and secret
+#   paths are rewritten to the test addresses ("test mode", test/lib/prepare.sh);
+#   every other field — pkceEnabled, allowedGroups, scopes — is used verbatim,
+#   so a config bug in the repo fails the test.
 # - usr/local/bin/wysecloud-pocket-id-apply runs unmodified against the test
 #   Pocket ID: the production tooling is what applies the clients.
 #
@@ -27,11 +33,8 @@ cd "$(dirname "$0")/../.."
 STATE_DIR="${TMPDIR:-/tmp}/wysecloud-gitops-test"
 DRIVER_IMAGE=localhost/wysecloud-test-driver
 POCKET_ID_IMAGE=ghcr.io/pocket-id/pocket-id:v3          # = pocket-id.container
-QUANTUM_IMAGE=ghcr.io/gtsteffaniak/filebrowser:2-stable # = filebrowser.container
 PID_NAME=wysecloud-test-pocket-id
-Q_NAME=wysecloud-test-quantum
-POCKET_ID_URL=http://localhost:1411
-QUANTUM_URL=http://localhost:8080
+POCKET_ID_URL=http://localhost:1411   # must match the route map (pocket-id.yml)
 
 log() { echo "$*" >&2; }
 die() { log "$*"; exit 1; }
@@ -63,7 +66,7 @@ wait_healthy() { # wait_healthy <container> <cmd...>
 
 up() {
   [ ! -e "$STATE_DIR" ] || die "$STATE_DIR exists — run down first (another run active?)"
-  mkdir -p "$STATE_DIR/secrets/clients" "$STATE_DIR/restic"
+  mkdir -p "$STATE_DIR"
   STATIC_API_KEY=$(rand_hex)
   ENCRYPTION_KEY=$(rand_b64)
   printf 'STATIC_API_KEY=%s\n' "$STATIC_API_KEY" > "$STATE_DIR/pocket-id.env"
@@ -86,8 +89,14 @@ up() {
     -v wysecloud-test-pid-data:/app/data \
     "$POCKET_ID_IMAGE" >/dev/null
   wait_healthy "$PID_NAME" /app/pocket-id healthcheck
+  # host-side check, in the driver image so the host needs no curl: the port
+  # above must be the one test/lib/routemap.sh derives for pocket-id from the
+  # traefik route (pocket-id.yml), or client URL rewrites point nowhere
+  podman run --rm --network host "$DRIVER_IMAGE" \
+    curl -sf -o /dev/null "$POCKET_ID_URL/healthz" \
+    || die "Pocket ID not reachable at $POCKET_ID_URL — port mismatch with the route map?"
 
-  log "preparing test-mode copies of the repo config"
+  log "preparing the test-mode copy of etc/pocket-id/"
   driver test/lib/prepare.sh
 
   log "applying etc/pocket-id/ with the repo's own wysecloud-pocket-id-apply"
@@ -97,35 +106,31 @@ up() {
     -e POCKET_ID_URL="$POCKET_ID_URL"
 
   log "seeding test users"
-  driver test/lib/seed.sh
+  driver test/lib/seed.sh -e POCKET_ID_URL="$POCKET_ID_URL"
 
-  log "starting Quantum ($QUANTUM_IMAGE)"
-  local secret
-  secret=$(sed -n 's/^FB_OIDC_CLIENT_SECRET=//p' "$STATE_DIR/secrets/clients/backups.env")
-  [ -n "$secret" ] || die "no client secret in secrets/clients/backups.env (apply step failed?)"
-  podman run -d --name "$Q_NAME" --network host --user root \
-    -e FILEBROWSER_CONFIG=/tmp/test/filebrowser-config.yaml \
-    -e FB_OIDC_CLIENT_SECRET="$secret" \
-    -v "$STATE_DIR":/tmp/test:ro,z \
-    -v wysecloud-test-q-data:/home/filebrowser/data \
-    -v "$STATE_DIR/restic":/mnt/restic:ro,z \
-    "$QUANTUM_IMAGE" >/dev/null
-  wait_healthy "$Q_NAME" curl -sf -o /dev/null http://127.0.0.1:8080/health
-
-  # The flow mints its own single-use login codes through the admin API, so
-  # the state only carries the addresses and the (test) static API key.
+  # service stacks register themselves here (test/lib/quadlet-up.sh); down
+  # stops everything listed
+  echo "$PID_NAME" > "$STATE_DIR/containers"
+  : > "$STATE_DIR/stack-containers"
   cat > "$STATE_DIR/state.env" <<EOF
 POCKET_ID_URL=$POCKET_ID_URL
-QUANTUM_URL=$QUANTUM_URL
 STATIC_API_KEY=$STATIC_API_KEY
 EOF
-  log "fixture up: Pocket ID at $POCKET_ID_URL, Quantum at $QUANTUM_URL"
+  log "fixture up: Pocket ID at $POCKET_ID_URL"
+  log "start a service stack with: test/lib/quadlet-up.sh <quadlet-name>"
 }
 
 down() {
-  podman rm -f "$PID_NAME" "$Q_NAME" >/dev/null 2>&1 || true
-  podman volume rm -f wysecloud-test-pid-data wysecloud-test-q-data >/dev/null 2>&1 || true
-  rm -rf "$STATE_DIR"
+  if [ -f "$STATE_DIR/containers" ]; then
+    while IFS= read -r c; do
+      podman rm -f "$c" >/dev/null 2>&1 || true
+    done < "$STATE_DIR/containers"
+  fi
+  podman rm -f "$PID_NAME" >/dev/null 2>&1 || true
+  podman volume rm -f wysecloud-test-pid-data >/dev/null 2>&1 || true
+  # files a container wrote with its own uid (e.g. postgres) belong to a
+  # subuid the host user cannot delete directly; podman unshare maps them
+  rm -rf "$STATE_DIR" 2>/dev/null || podman unshare rm -rf "$STATE_DIR"
   log "fixture down"
 }
 
