@@ -62,7 +62,8 @@ against a real Filebrowser Quantum with `etc/filebrowser/config.yaml` and
    callback → authenticated session, and the `adminGroup` mapping grants
    admin rights (`/api/users` answers 200);
 2. a user outside the client's `allowedGroups` is refused
-   (`oidc_access_denied`) and gets no session.
+   (`oidc_access_denied` — as an error redirect or a 403 at the interaction
+   complete step, depending on the Pocket ID version) and gets no session.
 
 This is the bug class from PRs #17, #18, #34, #35 and #38 — e.g. setting
 `"pkceEnabled": true` in `backups.json` makes test 1 fail with Pocket ID's

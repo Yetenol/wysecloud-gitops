@@ -34,6 +34,13 @@ api() { # api <method> <path> [json] — Pocket ID admin API with the static key
   curl "${args[@]}" "$P/api$2"
 }
 
+denied_ok() { # denied_ok <how the refusal showed up> — EXPECT=denied reached its goal
+  req "$JAR_Q" "$Q/api/users"
+  [ "$CODE" != 200 ] || fail "denied user got HTTP 200 from the Quantum admin API"
+  echo "FLOW OK (denied): user outside allowedGroups was refused ($1)"
+  exit 0
+}
+
 # 0. Mint a fresh one-time login code for the test user.
 USERID=$(api GET "/admin/users?search=$USERNAME" | jq -r --arg n "$USERNAME" \
   'first(.data[] | select(.username == $n) | .id) // empty')
@@ -64,7 +71,9 @@ step "signed in as $USERNAME"
 
 # 4. Authorize with the session and follow the redirects the way a browser
 #    would: through the interaction (consent) steps until Pocket ID redirects
-#    back to Quantum — or refuses (a user outside the client's allowedGroups).
+#    back to Quantum — or refuses (a user outside the client's allowedGroups),
+#    as an error redirect or a 403 at the interaction complete step, depending
+#    on the Pocket ID version.
 req "$JAR_P" "$AUTHORIZE"
 REDIRECT=""
 for _ in 1 2 3 4 5 6; do
@@ -72,11 +81,7 @@ for _ in 1 2 3 4 5 6; do
   case $LOC in
     *interaction/error*|*"error="*)
       if [ "$EXPECT" = denied ]; then
-        REFUSED=$LOC
-        req "$JAR_Q" "$Q/api/users"
-        [ "$CODE" != 200 ] || fail "denied user got HTTP 200 from the Quantum admin API"
-        echo "FLOW OK (denied): user outside allowedGroups was refused ($REFUSED)"
-        exit 0
+        denied_ok "$LOC"
       fi
       fail "Pocket ID refused the authorize request: $LOC"
       ;;
@@ -91,6 +96,14 @@ for _ in 1 2 3 4 5 6; do
       [ -n "$STEP" ] || fail "interaction $ID has no current step"
       req "$JAR_P" "$P/api/oidc/interactions/$ID/complete" -X POST -H 'Content-Type: application/json' \
         -d "{\"step\":\"$STEP\"}"
+      # Newer Pocket ID v3 images refuse a user outside the client's
+      # allowedGroups here with a 403 API error instead of an error redirect.
+      if [ "$CODE" = 403 ] && jq -e '.code == "oidc_access_denied"' /tmp/flow-body >/dev/null 2>&1; then
+        if [ "$EXPECT" = denied ]; then
+          denied_ok "HTTP 403 oidc_access_denied at interaction step $STEP"
+        fi
+        fail "Pocket ID denied interaction step $STEP: $(head -c 200 /tmp/flow-body)"
+      fi
       [ "$CODE" = 200 ] || fail "complete step $STEP returned HTTP $CODE: $(head -c 200 /tmp/flow-body)"
       step "completed interaction step $STEP"
       LOC=$(jq -r '.redirectUrl // empty' /tmp/flow-body)
@@ -105,14 +118,11 @@ done
 [ -n "$REDIRECT" ] || fail "flow did not reach the client callback"
 
 if [ "$EXPECT" = denied ]; then
-  # Reached only if the refusal did not come as an error redirect above: a
-  # user outside the client's allowedGroups must never receive a code and
-  # never get a Quantum session.
+  # Reached only if the refusal did not come as an error redirect or a 403
+  # above: a user outside the client's allowedGroups must never receive a
+  # code and never get a Quantum session.
   case $REDIRECT in *"code="*) fail "Pocket ID issued a code to a user outside allowedGroups";; esac
-  req "$JAR_Q" "$Q/api/users"
-  [ "$CODE" != 200 ] || fail "denied user got HTTP 200 from the Quantum admin API"
-  echo "FLOW OK (denied): user outside allowedGroups was refused"
-  exit 0
+  denied_ok "no authorization code issued"
 fi
 
 case $REDIRECT in *"code="*) ;; *) fail "redirect carries no authorization code: $REDIRECT";; esac
