@@ -9,9 +9,9 @@ claim requirements). Same suite locally and in CI:
 bats -r test/        # needs bash, podman and bats on the host
 ```
 
-CI runs the suite in the `test` job of `.github/workflows/ci.yml` and
-publishes the per-test results (JUnit XML via bats' `--report-formatter
-junit`) as a check run and PR comment. Everything that needs curl/jq/openssl
+CI runs the suite in the `test` job of `.github/workflows/test.yml` on every
+pull request and publishes the per-test results (JUnit XML via bats'
+`--report-formatter junit`) as a check run and PR comment. Everything that needs curl/jq/openssl
 runs in the driver image (`Containerfile.driver`), so the host needs nothing
 but podman.
 

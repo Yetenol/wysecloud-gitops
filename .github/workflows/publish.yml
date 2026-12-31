@@ -1,0 +1,44 @@
+name: cd
+
+# CD: on every push to main, build config.ign from this commit with the same
+# bootstrap/build.sh used locally, validate it, compare it with the latest
+# release and publish a new release only when it changed. Installers fetch
+# releases/latest/download/config.ign. The job is self-contained: the
+# pull-request gate in test.yml (enforced by branch protection) keeps main
+# valid, and this job re-validates what it publishes.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install podman
+        run: |
+          command -v podman >/dev/null || { sudo apt-get update && sudo apt-get install -y podman; }
+      - name: Build config.ign
+        run: ./bootstrap/build.sh
+      - name: Validate config.ign
+        run: podman run --rm -i quay.io/coreos/ignition-validate:release - < bootstrap/config.ign
+      - name: Create release if config.ign changed
+        run: |
+          if gh release download --pattern config.ign --dir old 2>/dev/null \
+             && cmp -s old/config.ign bootstrap/config.ign; then
+            echo "config.ign equals the latest release, nothing to do"
+            exit 0
+          fi
+          tag="config-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
+          gh release create "$tag" bootstrap/config.ign --latest --target "$GITHUB_SHA" \
+            --title "$tag" --notes "config.ign built from $GITHUB_SHA"
