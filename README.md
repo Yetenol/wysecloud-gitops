@@ -26,7 +26,7 @@ Home server `wysecloud`: Fedora CoreOS running Podman quadlets, deployed by merg
 bats -r test/
 ```
 
-**Configure**: units go in `etc/systemd/system/`, quadlets in `etc/containers/systemd/` and scripts in `usr/local/bin/`; enable a unit by listing it in [`50-wysecloud.preset`](etc/systemd/system-preset/50-wysecloud.preset). Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced: the user and its SSH key, the network keyfile in `bootstrap/files/` and the timezone. A wrong push there could lock the server out, so apply those changes by hand or reinstall.
+**Configure**: units go in `etc/systemd/system/`, quadlets in `etc/containers/systemd/` and scripts in `usr/local/bin/`; enable a unit by listing it in [`50-wysecloud.preset`](etc/systemd/system-preset/50-wysecloud.preset). Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced: the user and its SSH key, the network keyfile in `bootstrap/files/` and the timezone. A wrong push there could lock the server out, so apply those changes by hand or reinstall. `bootstrap/` builds the install image (`config.ign`) from `config.bu` and these same trees; CI publishes it as a release asset.
 
 **Add a service**: a merge is enough, no SSH or reboot needed.
 
