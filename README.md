@@ -20,6 +20,7 @@ Home server `wysecloud` as code: Fedora CoreOS running Podman quadlets. `etc/` a
 **Test**: one suite, the same tests locally and in CI — build and validate the install config, the quadlets, the firewall and the shell scripts, and run the real services with the repo's config driving real Pocket ID sign-in flows (see [test/README.md](test/README.md)). Needs Podman and bats; CI also publishes the per-test results on the PR:
 
 ```sh
+# setup: brew install bats-core
 bats -r test/
 ```
 
@@ -37,7 +38,8 @@ bats -r test/
 Push to a feature branch — CI runs `bats -r test/`, and `main` accepts only PRs that passed CI; you find test results or failure details on the [Pull Request](https://github.com/Yetenol/wysecloud-gitops/pulls). A merge to `main` deploys by itself: the GitHub webhook queues `wysecloud-gitops-sync` on the server, which fetches the repo and applies it (see [Event-based updates](#event-based-updates)). Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced — apply those changes by hand or reinstall. The example uses [Jujutsu](https://jj-vcs.github.io/jj/); plain git works just as well.
 
 ```sh
-# setup: brew install jj gh; jj git init --colocate; jj bookmark track main@origin
+# setup: brew install jj; jj git init --colocate; jj bookmark track main@origin
+#        jj config set --user user.name "$(git config user.name)"; jj config set --user user.email "$(git config user.email)"
 jj git fetch
 jj new main -m "Add Miniflux"
 bats -r test/
