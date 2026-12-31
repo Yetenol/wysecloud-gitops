@@ -33,6 +33,11 @@ but podman.
   declared by `etc/containers/systemd/<name>.container` against the running
   fixture, with test-mode rewrites derived from the repo's own declarations
   (see Design). Registers the containers and `<NAME>_URL` in the state dir.
+- `lib/run.sh <name>` — the single interactive command (`dotnet run` style):
+  ensures the fixture is up, starts the stack, prints its URL and streams the
+  service logs in the foreground; Ctrl-C stops the stack, and the fixture too
+  if the command started it (a fixture that was already running is left
+  running).
 - `lib/routemap.sh` — sourced module: the map from public URLs to containers
   and their test host ports, derived from `etc/traefik/dynamic/*.yml`, the
   quadlets' `ContainerName`s and `hints/`.
@@ -129,10 +134,11 @@ login code → consent → callback → authenticated session.
 
 ## Adding a test for a new app
 
-1. Start the stack by hand to see what it needs (invoked through `bash` — the
-   scripts are not tracked executable):
+1. Start the stack by hand to see what it needs — `bash test/lib/run.sh <name>`
+   (Ctrl-C stops it), or the granular pieces:
    `bash test/lib/fixture.sh up && bash test/lib/quadlet-up.sh <name>` (then
-   `bash test/lib/fixture.sh down`). Add `hints/<name>.env` only if the test port
+   `bash test/lib/fixture.sh down`; all invoked through `bash` — the scripts
+   are not tracked executable). Add `hints/<name>.env` only if the test port
    must differ from production, a dependency must be emulated (e.g. needs
    `/dev/fuse`), or a manual `ConditionPathExists` file must be satisfied —
    see `hints/filebrowser.env` for the recognized keys. Env-var-based listen

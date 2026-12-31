@@ -26,17 +26,15 @@ Home server `wysecloud`: Fedora CoreOS running Podman quadlets, deployed by merg
 bats -r test/
 ```
 
-**Run a service locally**: try a quadlet's configuration against a local Pocket ID — in a browser or with the scripted sign-in flows. `fixture.sh up` starts the identity fixture (real Pocket ID, `etc/pocket-id/` applied by the repo's own tooling, test users seeded); `quadlet-up.sh <name>` starts a service stack from its quadlet, rewriting only what must differ in test mode — URLs, ports, secret paths (see [test/README.md](test/README.md)):
+**Run a service locally**: try a quadlet's configuration against a local Pocket ID — in a browser or with the scripted sign-in flows. One command ensures the identity fixture, starts the stack from its quadlet (rewriting only what must differ in test mode — URLs, ports, secret paths), prints its localhost address and streams the service logs; Ctrl-C stops the stack, and the fixture too if the command started it:
 
 ```sh
-bash test/lib/fixture.sh up              # local Pocket ID + test users
-bash test/lib/quadlet-up.sh filebrowser  # start a stack from its quadlet; prints its localhost address
-bash test/lib/fixture.sh down            # stop everything and remove all state
+bash test/lib/run.sh filebrowser    # prints http://localhost:8080, streams logs, Ctrl-C to stop
 ```
 
 Invoked through `bash`: the scripts are not tracked executable (the bit does not survive a Windows working copy), so run them as `bash <script>` rather than `./<script>`.
 
-Open the printed address (also stored as `<NAME>_URL` in the fixture's `state.env`) in a browser and sign in with a one-time login code minted through Pocket ID's admin API, or register a localhost-bound passkey after signing in once. One stack at a time — containers bind their ports on the host network. A `test/hints/<name>.env` is needed only when the test port must differ from production or a dependency must be emulated; miniflux needs none.
+Open the printed address (also stored as `<NAME>_URL` in the fixture's `state.env`) in a browser and sign in with a one-time login code minted through Pocket ID's admin API, or register a localhost-bound passkey after signing in once. One stack at a time — containers bind their ports on the host network. A `test/hints/<name>.env` is needed only when the test port must differ from production or a dependency must be emulated; miniflux needs none. The granular pieces — `bash test/lib/fixture.sh up|down` and `bash test/lib/quadlet-up.sh <name>` — are what the bats suite uses per test file (see [test/README.md](test/README.md)).
 
 **Configure**: units go in `etc/systemd/system/`, quadlets in `etc/containers/systemd/` and scripts in `usr/local/bin/`; enable a unit by listing it in [`50-wysecloud.preset`](etc/systemd/system-preset/50-wysecloud.preset). Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced: the user and its SSH key, the network keyfile in `bootstrap/files/` and the timezone. A wrong push there could lock the server out, so apply those changes by hand or reinstall. `bootstrap/` builds the install image (`config.ign`) from `config.bu` and these same trees; CI publishes it as a release asset.
 

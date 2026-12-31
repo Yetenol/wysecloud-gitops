@@ -1,0 +1,86 @@
+#!/bin/bash
+# shellcheck shell=bash
+# Run one service stack locally, `dotnet run` style — a single command that
+# owns the whole lifecycle:
+#   1. ensures the shared fixture is up (starts it if not; reuses it if it is),
+#   2. starts the stack from its quadlet (test/lib/quadlet-up.sh),
+#   3. prints the stack's localhost URL and streams the service's logs in the
+#      foreground,
+#   4. on Ctrl-C (or when the service container exits) stops the stack — and
+#      the fixture too, if this command started it. A fixture that was already
+#      running is left running; only this run's containers are stopped.
+#
+# Usage: bash test/lib/run.sh <quadlet-name>
+# Invoked through bash: the scripts are not tracked executable (the bit does
+# not survive a Windows working copy).
+#
+# The granular pieces remain for the test suite, which needs the fixture up
+# across several tests per file: test/lib/fixture.sh up|down and
+# test/lib/quadlet-up.sh <name> (see test/README.md). `bats -r test/` is the
+# "fixture up, run all service tests, fixture down" command.
+set -euo pipefail
+
+NAME=${1:?usage: run.sh <quadlet-name>}
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test}
+QUADLET=$REPO/etc/containers/systemd/$NAME.container
+
+log() { echo "run[$NAME]: $*" >&2; }
+die() { log "$*"; exit 1; }
+
+[ -f "$QUADLET" ] || die "no quadlet $QUADLET"
+
+FIXTURE_STARTED=0
+VAR=$(printf '%s' "$NAME" | tr 'a-z-' 'A-Z_')_URL
+BEFORE=$(mktemp)
+: > "$BEFORE"
+
+cleanup() {
+  trap - EXIT INT TERM
+  set +e
+  if [ "$FIXTURE_STARTED" = 1 ]; then
+    log "stopping the fixture (this run started it)"
+    bash "$REPO/test/lib/fixture.sh" down
+  elif [ -f "$STATE/containers" ]; then
+    # fixture was already up: stop only the containers this run added and
+    # unregister them, so the fixture keeps running for the next stack
+    log "stopping this run's stack (fixture left running)"
+    comm -13 <(sort -u "$BEFORE") <(sort -u "$STATE/containers") | while IFS= read -r c; do
+      podman rm -f "$c" >/dev/null 2>&1
+      sed -i "/^${c#wysecloud-test-}\$/d" "$STATE/stack-containers" 2>/dev/null
+    done
+    cp "$BEFORE" "$STATE/containers"
+    sed -i "/^${VAR}=/d" "$STATE/state.env" 2>/dev/null
+  fi
+  rm -f "$BEFORE"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# --- 1. ensure the fixture ----------------------------------------------------
+if [ -f "$STATE/state.env" ]; then
+  podman exec wysecloud-test-pocket-id /app/pocket-id healthcheck >/dev/null 2>&1 \
+    || die "stale fixture state in $STATE (Pocket ID not running) — bash test/lib/fixture.sh down first"
+  log "fixture already up, reusing it"
+else
+  log "starting the fixture"
+  bash "$REPO/test/lib/fixture.sh" up
+  FIXTURE_STARTED=1
+fi
+
+# --- 2. start the stack ---------------------------------------------------------
+[ -f "$STATE/containers" ] && cp "$STATE/containers" "$BEFORE"
+bash "$REPO/test/lib/quadlet-up.sh" "$NAME"
+
+# --- 3. print the URL and stream the logs ----------------------------------------
+CNAME=wysecloud-test-$(sed -n 's/^ContainerName=//p' "$QUADLET" | head -1)
+CNAME=${CNAME:-wysecloud-test-$NAME}
+URL=$(sed -n "s/^${VAR}=//p" "$STATE/state.env")
+[ -n "$URL" ] || die "no $VAR in $STATE/state.env — the service has no routable test port"
+echo
+echo "  $NAME running at $URL"
+echo "  Ctrl-C to stop (service logs below)"
+echo
+podman logs -f "$CNAME"
+log "service container stopped"
