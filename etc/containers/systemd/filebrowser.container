@@ -8,20 +8,20 @@ After=wysecloud-setup@filebrowser.service
 # source directory is populated. Quantum lists live (indexing is disabled
 # in its config), so a later (re)mount needs no restart of this unit.
 After=restic-mount.service
-# Dormant until the manual config exists (docs/backup.md, PR 5), like
+# Dormant until the manual config exists, like
 # restic-mount.service itself.
 ConditionPathExists=/etc/wysecloud/backups.env
 
 [Container]
 # 2-stable follows the current stable minor line: the previous 2.0-stable tag
 # froze at 2.0.x, so podman-auto-update never saw new releases. Minor bumps now
-# land via the nightly auto-update; re-check docs/backup.md PR 5 caveats after one.
+# land via the nightly auto-update; re-verify etc/filebrowser/config.yaml after one.
 Image=ghcr.io/gtsteffaniak/filebrowser:2-stable
 ContainerName=filebrowser
 Network=proxy.network
 # Runs as root: restic's FUSE mount has no allow_other option, so only the
 # mounting user (root in restic-mount) can read it — the image's default
-# uid 1000 gets EACCES on the mount (verified, docs/backup.md PR 5). The
+# uid 1000 gets EACCES on the mount (verified). The
 # other quadlets on this host run as root too; the UI itself is read-only
 # (etc/filebrowser/config.yaml) and behind Pocket ID.
 User=root
@@ -55,8 +55,7 @@ AutoUpdate=registry
 Restart=always
 # First deploy races wysecloud-pocket-id-apply creating the client secret
 # (EnvironmentFile above): retry gently every 15s instead of hitting the
-# systemd start limit within seconds, while nobody can SSH (docs/backup.md
-# PR 5). Spaced wider than the 10s start-limit window, so retries continue
+# systemd start limit within seconds, while nobody can SSH. Spaced wider than the 10s start-limit window, so retries continue
 # until the secret file exists.
 RestartSec=15
 TimeoutStartSec=300

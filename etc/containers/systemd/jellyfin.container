@@ -10,7 +10,7 @@ After=wysecloud-setup@jellyfin.service
 # sync starts a new quadlet before it applies the presets.
 Wants=wysecloud-jellyfin-apply.service
 # Reads OpenCloud's project spaces, which exist only once the first one is
-# created in OpenCloud (docs/jellyfin.md)
+# created in OpenCloud
 ConditionPathIsDirectory=/var/mnt/data/@opencloud/storage/users/projects
 
 [Container]

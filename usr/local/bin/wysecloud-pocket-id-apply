@@ -2,8 +2,8 @@
 # Apply the user groups and OIDC clients declared in /etc/pocket-id
 # (etc/pocket-id/ in the repo) to Pocket ID through its admin API. Run by
 # wysecloud-pocket-id-apply.service whenever Pocket ID starts and whenever a
-# file there changes (wysecloud-pocket-id-apply.path). Format: see
-# docs/identity-provider.md.
+# file there changes (wysecloud-pocket-id-apply.path). Format: described
+# below.
 #
 # - Declared groups and clients are created or updated to match their file;
 #   a client is replaced as a whole, so a field left out gets its default.

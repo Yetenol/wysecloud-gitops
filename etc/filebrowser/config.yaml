@@ -1,4 +1,4 @@
-# Filebrowser Quantum on https://backups.yetenol.de (docs/backup.md, PR 5) —
+# Filebrowser Quantum on https://backups.yetenol.de —
 # the browse UI for the offsite restic repository, with its own vhost,
 # Pocket ID client and config. Mounted read-only
 # into the filebrowser container (FILEBROWSER_CONFIG=/etc/filebrowser/config.yaml).

@@ -22,7 +22,7 @@ Environment=OC_URL=https://files.yetenol.de
 Environment=PROXY_HTTP_ADDR=0.0.0.0:9200
 # Traefik terminates TLS and talks plain HTTP to OpenCloud
 Environment=PROXY_TLS=false
-# Sign-in through Pocket ID on https://auth.yetenol.de (docs/identity-provider.md)
+# Sign-in through Pocket ID on https://auth.yetenol.de
 # instead of the built-in IdP. Users stay in the built-in LDAP (idm).
 Environment=OC_EXCLUDE_RUN_SERVICES=idp
 Environment=OC_OIDC_ISSUER=https://auth.yetenol.de
