@@ -1,8 +1,8 @@
 name: ci
 
-# CI: validate every pull request. Branch protection on main requires the
-# "bats test results" check, so main only ever holds a config that passed
-# the suite. CD (publishing releases on push to main) lives in publish.yml.
+# CI: validate every pull request. The ruleset on main requires the "test"
+# check, so main only ever holds a config that passed the suite. CD
+# (publishing releases on push to main) lives in publish.yml.
 on:
   pull_request:
 
@@ -16,9 +16,7 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
-      checks: write        # publish the per-test results as a check run
-      pull-requests: write # ... and a summary comment on the PR
+      contents: read   # checkout only; results go out as stdout annotations
     steps:
       - uses: actions/checkout@v7
       - name: Install podman and bats
@@ -27,15 +25,14 @@ jobs:
           curl -sL https://github.com/bats-core/bats-core/archive/refs/tags/v1.11.0.tar.gz | tar xz -C /tmp
           sudo /tmp/bats-core-1.11.0/install.sh /usr/local
       - name: Run the test suite
-        # --report-formatter junit writes test-results/report.xml next to the
-        # normal TAP console output; the exit code still comes from the tests.
-        run: mkdir -p test-results && bats -r test/ --report-formatter junit -o test-results
-      # Publish the per-test results even when the suite failed, so the PR
-      # shows which tests broke. GitHub has no native JUnit parsing, hence
-      # the marketplace action.
-      - name: Publish test results
-        if: always()
-        uses: EnricoMi/publish-unit-test-result-action@v2
-        with:
-          files: test-results/*.xml
-          check_name: bats test results
+        # The junit report feeds test/lib/annotate.py, which prints
+        # ::error::/::notice:: workflow commands to this step's stdout; the
+        # runner turns them into PR annotations, no token scopes needed.
+        # The step exits with bats' code, so the `test` check mirrors the
+        # suite; the annotator is best-effort (|| true) and cannot mask it.
+        run: |
+          mkdir -p test-results
+          status=0
+          bats -r test/ --report-formatter junit -o test-results || status=$?
+          python3 test/lib/annotate.py test-results/report.xml || true
+          exit "$status"

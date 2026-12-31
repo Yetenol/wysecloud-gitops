@@ -37,7 +37,7 @@ bats -r test/
 
 ## Integrate and deploy
 
-Open a pull request — CI runs `bats -r test/` on it, and `main` accepts only PRs that passed CI; you find test results or failure details on the [Pull Request](https://github.com/Yetenol/wysecloud-gitops/pulls). A merge to `main` deploys by itself and publishes a new `config-*` release when `config.ign` changed: the GitHub webhook queues `wysecloud-gitops-sync` on the server, which fetches the repo and applies it. Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced — apply those changes by hand or reinstall. The example uses [Jujutsu](https://jj-vcs.github.io/jj/); plain git works just as well.
+Open a pull request — CI runs `bats -r test/` on it, and `main` accepts only PRs that passed CI; you find failure details as annotations on the PR's Checks tab. A merge to `main` deploys by itself and publishes a new `config-*` release when `config.ign` changed: the GitHub webhook queues `wysecloud-gitops-sync` on the server, which fetches the repo and applies it. Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced — apply those changes by hand or reinstall. The example uses [Jujutsu](https://jj-vcs.github.io/jj/); plain git works just as well.
 
 ```sh
 # setup: brew install jj; jj git init --colocate; jj bookmark track main@origin

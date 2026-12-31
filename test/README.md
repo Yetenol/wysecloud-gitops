@@ -10,8 +10,10 @@ bats -r test/        # needs bash, podman and bats on the host
 ```
 
 CI runs the suite in the `test` job of `.github/workflows/test.yml` on every
-pull request and publishes the per-test results (JUnit XML via bats'
-`--report-formatter junit`) as a check run and PR comment. Everything that needs curl/jq/openssl
+pull request. Failures reach the PR as annotations: the test step feeds the
+JUnit report to `lib/annotate.py`, which prints `::error::` workflow commands
+to stdout — the runner converts them with no token scopes, so the job needs
+`contents: read` only. Everything that needs curl/jq/openssl
 runs in the driver image (`Containerfile.driver`), so the host needs nothing
 but podman.
 
@@ -27,6 +29,8 @@ but podman.
   (runs in the driver image).
 - `lib/seed.sh` — creates the test users through Pocket ID's admin API.
 - `lib/flow-*.sh` — the sign-in flows, run in the driver image.
+- `lib/annotate.py` — turns the bats JUnit report into PR annotations in CI
+  (stdout workflow commands, no token scopes).
 - `auth/*.bats` — the tests; `setup_file` brings the fixture up once per file.
 - `Containerfile.driver` — alpine + bash/curl/jq/openssl.
 
