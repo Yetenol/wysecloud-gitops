@@ -8,24 +8,47 @@ on:
 permissions: {}
 
 jobs:
-  check:
+  # The whole bats suite, same tests as locally: the static checks (butane
+  # build, ignition-validate, quadlet dry-run, nftables, shellcheck) and the
+  # real sign-in flows against a test Pocket ID and the real service
+  # containers, wired with this repo's own config (see test/README.md).
+  test:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      checks: write        # publish the per-test results as a check run
+      pull-requests: write # ... and a summary comment on the PR
     steps:
       - uses: actions/checkout@v7
-      - run: bootstrap/check.sh
+      - name: Install podman and bats
+        run: |
+          command -v podman >/dev/null || { sudo apt-get update && sudo apt-get install -y podman; }
+          curl -sL https://github.com/bats-core/bats-core/archive/refs/tags/v1.11.0.tar.gz | tar xz -C /tmp
+          sudo /tmp/bats-core-1.11.0/install.sh /usr/local
+      - name: Run the test suite
+        # --report-formatter junit writes test-results/report.xml next to the
+        # normal TAP console output; the exit code still comes from the tests.
+        run: mkdir -p test-results && bats -r test/ --report-formatter junit -o test-results
       - uses: actions/upload-artifact@v7
         with:
           name: config.ign
           path: bootstrap/config.ign
           if-no-files-found: error
+      # Publish the per-test results even when the suite failed, so the PR
+      # shows which tests broke. GitHub has no native JUnit parsing, hence
+      # the marketplace action.
+      - name: Publish test results
+        if: always()
+        uses: EnricoMi/publish-unit-test-result-action@v2
+        with:
+          files: test-results/*.xml
+          check_name: bats test results
 
   # Publish the checked config.ign as the latest release, unless it is
   # unchanged. Installers fetch releases/latest/download/config.ign.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: check
+    needs: test
     runs-on: ubuntu-24.04
     permissions:
       contents: write

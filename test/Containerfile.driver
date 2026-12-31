@@ -1,0 +1,5 @@
+# Driver image for test/: runs the repo's own scripts (wysecloud-pocket-id-apply)
+# and the OIDC login flows with curl/jq/openssl inside the podman host network,
+# so the host only needs bash, podman and bats. Built by test/lib/fixture.sh.
+FROM docker.io/library/alpine:3
+RUN apk add --no-cache bash curl jq openssl
