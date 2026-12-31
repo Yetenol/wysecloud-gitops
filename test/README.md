@@ -9,16 +9,20 @@ claim requirements). Same suite locally and in CI:
 bats -r test/        # needs bash, podman and bats on the host
 ```
 
-CI runs the suite in the `test` job of `.github/workflows/ci.yml` and
-publishes the per-test results (JUnit XML via bats' `--report-formatter
-junit`) as a check run and PR comment. Everything that needs curl/jq/openssl
+CI runs the suite in the `test` job of `.github/workflows/test.yml` on every
+pull request. Failures reach the PR as annotations: the test step tees bats'
+TAP output to a file and feeds it to `lib/annotate.sh`, which prints
+`::error::` workflow commands
+to stdout — the runner converts them with no token scopes, so the job needs
+`contents: read` only. Everything that needs curl/jq/openssl
 runs in the driver image (`Containerfile.driver`), so the host needs nothing
 but podman.
 
 ## Layout
 
-- `check/*.bats` — the static checks: butane build, ignition-validate,
-  quadlet dry-run, nftables check, shellcheck. Every tool runs in a container.
+- `check/*.bats` — the static checks: butane transpile + ignition-validate
+  (no files written), quadlet dry-run, nftables check, shellcheck. Every tool
+  runs in a container.
 - `lib/fixture.sh up|down` — starts/stops the fixture: a real Pocket ID and
   the real service container(s), wired with the repo's files. State lives in
   `${TMPDIR:-/tmp}/wysecloud-gitops-test` (addresses, test API key).
@@ -26,6 +30,8 @@ but podman.
   (runs in the driver image).
 - `lib/seed.sh` — creates the test users through Pocket ID's admin API.
 - `lib/flow-*.sh` — the sign-in flows, run in the driver image.
+- `lib/annotate.sh` — turns bats' TAP output into PR annotations in CI
+  (stdout workflow commands, no token scopes).
 - `auth/*.bats` — the tests; `setup_file` brings the fixture up once per file.
 - `Containerfile.driver` — alpine + bash/curl/jq/openssl.
 

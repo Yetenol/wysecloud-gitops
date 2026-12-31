@@ -1,8 +1,9 @@
 # shellcheck shell=bash
-# Static checks for the repo: build config.ign with butane, validate it,
-# dry-run the quadlets, check the nftables config and lint the shell scripts.
-# Every tool runs in a container, so the host needs only podman (and bats).
-# Part of the suite in test/; run everything from the repo root with:
+# Static checks for the repo: transpile config.bu with butane and validate
+# the result as Ignition (no config.ign is written), dry-run the quadlets,
+# check the nftables config and lint the shell scripts. Every tool runs in a
+# container, so the host needs only podman (and bats). Part of the suite in
+# test/; run everything from the repo root with:
 #   bats -r test/
 
 setup() {
@@ -12,21 +13,24 @@ setup() {
   FCOS=quay.io/fedora/fedora-coreos:stable
 }
 
-# The ignition-validate test needs config.ign; build it if the butane test
-# did not run (e.g. when filtering with bats -f).
-ensure_config_ign() {
-  [ -f "$REPO_ROOT/bootstrap/config.ign" ] || "$REPO_ROOT/bootstrap/build.sh" >/dev/null
+# Transpile config.bu via bootstrap/build.sh — the single source for the
+# butane pin and flags — and validate the result in one pipeline, without
+# writing config.ign anywhere. pipefail makes a build failure fail the
+# pipeline too, not just a validator failure.
+transpile_and_validate() {
+  set -o pipefail
+  env OUT=/dev/stdout ./bootstrap/build.sh |
+    "$PODMAN" run --rm -i quay.io/coreos/ignition-validate:release -
 }
 
-@test "butane: config.bu builds to config.ign" {
-  run "$REPO_ROOT/bootstrap/build.sh"
+@test "butane: config.bu transpiles cleanly" {
+  # OUT=/dev/null discards the JSON; nothing is written to disk.
+  run env OUT=/dev/null ./bootstrap/build.sh
   [ "$status" -eq 0 ]
-  [ -f "$REPO_ROOT/bootstrap/config.ign" ]
 }
 
-@test "ignition-validate: config.ign is valid" {
-  ensure_config_ign
-  run "$PODMAN" run --rm -i quay.io/coreos/ignition-validate:release - < "$REPO_ROOT/bootstrap/config.ign"
+@test "ignition-validate: the transpiled config is valid" {
+  run transpile_and_validate
   [ "$status" -eq 0 ]
 }
 

@@ -1,0 +1,41 @@
+name: ci
+
+# CI: validate every pull request. The ruleset on main requires the "test"
+# check, so main only ever holds a config that passed the suite. CD
+# (publishing releases on push to main) lives in publish.yml.
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  # The whole bats suite, same tests as locally: the static checks (butane
+  # + ignition-validate, quadlet dry-run, nftables, shellcheck) and the
+  # real sign-in flows against a test Pocket ID and the real service
+  # containers, wired with this repo's own config (see test/README.md).
+  test:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read   # checkout only; results go out as stdout annotations
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install podman and bats
+        run: |
+          command -v podman >/dev/null || { sudo apt-get update && sudo apt-get install -y podman; }
+          curl -sL https://github.com/bats-core/bats-core/archive/refs/tags/v1.11.0.tar.gz | tar xz -C /tmp
+          sudo /tmp/bats-core-1.11.0/install.sh /usr/local
+      - name: Run the test suite
+        # bats' TAP output is teed to test-results/tap.txt (the console copy
+        # stays in the log) and parsed by test/lib/annotate.sh, which prints
+        # ::error::/::notice:: workflow commands to this step's stdout; the
+        # runner turns them into PR annotations, no token scopes needed.
+        # pipefail + || captures bats' code and the step exits with it, so
+        # the `test` check mirrors the suite; the annotator (|| true) is
+        # best-effort and cannot mask it.
+        run: |
+          set -o pipefail
+          mkdir -p test-results
+          status=0
+          bats -r test/ | tee test-results/tap.txt || status=$?
+          bash test/lib/annotate.sh test-results/tap.txt || true
+          exit "$status"

@@ -1,2 +1,6 @@
 bootstrap/config.ign
 test-results/
+
+# Dot-prefixed folders are local tooling state (.vs, .idea, .jj, .claude, ...)
+/.*/
+!/.github/
