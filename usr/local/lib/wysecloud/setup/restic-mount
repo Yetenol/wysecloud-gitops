@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # Sourced by wysecloud-setup (helpers and $SV are defined there).
 #   @restic-mount/          snapshotted and backed up
-#     secrets/              written by hand from the password manager
-#                           (docs/backup.md, PR 5), mode 0600:
+#     secrets/              written by hand from the password manager,
+#                           mode 0600:
 #                           restic-password  the browse-UI restic key
 #                           id_ed25519       the read-only Storage Box
 #                                           sub-account's SSH key

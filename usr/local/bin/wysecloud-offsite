@@ -3,7 +3,7 @@
 # wysecloud-backup. The server holds only an append-only key: the forced command in
 # the box's authorized_keys replaces whatever arguments restic sends, so the
 # repository path lives there, not here. The key can add and read backups but never
-# delete; init and pruning run from the workstation (see docs/backup.md, PR 2).
+# delete; init and pruning run from the workstation (see docs/features.md, Backups).
 #   wysecloud-offsite backup [--only <subvolume>]...
 #                                     back up the newest snapshots, those wysecloud-backup took;
 #                                     --only (repeatable, name without the @) backs up just that
@@ -91,7 +91,7 @@ backup)
   done
   restic "$mounts" backup --host wysecloud --tag "$tag" /backup
   # No prune here: deleting needs the admin key, which only the workstation holds
-  # (monthly task, see docs/backup.md). The check only reads; the lock files it
+  # (monthly task, see docs/features.md, Backups). The check only reads; the lock files it
   # creates are new files, which append-only allows.
   if [ "$(date +%d)" = 01 ]; then
     restic "" check --read-data-subset=2%

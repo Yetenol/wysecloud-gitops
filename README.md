@@ -9,7 +9,7 @@
 
 Home server `wysecloud` as code: Fedora CoreOS running Podman quadlets. `etc/` and `usr/local/` are synced to the server as soon as a merge to `main` lands, systemd units and which of them are enabled included; `bootstrap/` builds the install config from them. Data and secrets live on the USB data disk, so the SSD can be reinstalled without a restore. The repo is public: never commit secrets.
 
-- **Features**: [Event-based update, auto updates etc.](docs/features.md)
+- **Features**: [Event-based updates, auto updates, backups, recovery](docs/features.md)
 
 ## Develop locally
 
@@ -32,8 +32,8 @@ bats -r test/
 
 - **Data and secrets** go in a `@<name>` subvolume on the data disk. Describe it in `usr/local/lib/wysecloud/setup/<name>`, as the existing services do. The snippet creates the subvolume, its directories and its generated secrets, but only what is missing. Give each of the service's quadlets `Requires=` and `After=wysecloud-setup@<name>.service`. When the sync starts the new service, the setup runs first; it also runs at every boot.
 - **Backups**: `wysecloud-backup` snapshots every top-level subvolume, and `wysecloud-offsite` copies the snapshots. A subvolume named `@<name>-cache` is left out: use it for anything that can be regenerated.
-- **Web address**: to serve the service on `https://<name>.yetenol.de`, add `Network=proxy.network` to the quadlet and a route file `etc/traefik/dynamic/<name>.yml`, as Immich does. No port to open and no new certificate needed (see [docs/reverse-proxy.md](docs/reverse-proxy.md)).
-- **Pocket ID sign-in**: a confidential client gets its secret file in `@pocket-id/secrets/clients/` (see [docs/identity-provider.md](docs/identity-provider.md)).
+- **Web address**: to serve the service on `https://<name>.yetenol.de`, add `Network=proxy.network` to the quadlet and a route file `etc/traefik/dynamic/<name>.yml`, as Immich does. No port to open and no new certificate needed. Keep the route file's full path out of quadlet comments, or the sync restarts the service on every route change.
+- **Pocket ID sign-in**: a confidential client gets its secret file in `@pocket-id/secrets/clients/` (format: see the header of [`wysecloud-pocket-id-apply`](usr/local/bin/wysecloud-pocket-id-apply)).
 
 ## Integrate and deploy
 

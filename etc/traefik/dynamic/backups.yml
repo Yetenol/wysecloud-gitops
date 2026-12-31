@@ -1,4 +1,4 @@
-# Filebrowser Quantum on https://backups.yetenol.de (docs/backup.md, PR 5).
+# Filebrowser Quantum on https://backups.yetenol.de.
 # Quantum does the Pocket ID sign-in itself (OIDC
 # client backups in etc/pocket-id/clients/backups.json).
 # Traefik reaches filebrowser by its container name over proxy.network;
