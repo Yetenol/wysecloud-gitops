@@ -3,22 +3,22 @@
 A bats suite that runs the **real services with this repo's own config** and
 drives real sign-in flows against them — the runtime bugs that static checks
 cannot see (wrong env var names, OIDC client settings an app cannot honor,
-claim requirements). Same command locally and in CI:
+claim requirements). Same suite locally and in CI:
 
 ```sh
 bats -r test/        # needs bash, podman and bats on the host
 ```
 
-CI runs the static checks of `check/` in the `check` job and the auth suite in
-the `auth` job of `.github/workflows/ci.yml`. Everything that needs
-curl/jq/openssl runs in the driver image (`Containerfile.driver`), so the host
-needs nothing but podman.
+CI runs the suite in the `test` job of `.github/workflows/ci.yml` and
+publishes the per-test results (JUnit XML via bats' `--report-formatter
+junit`) as a check run and PR comment. Everything that needs curl/jq/openssl
+runs in the driver image (`Containerfile.driver`), so the host needs nothing
+but podman.
 
 ## Layout
 
-- `check/*.bats` — the static checks, one test per step of the old
-  `bootstrap/check.sh`: butane build, ignition-validate, quadlet dry-run,
-  nftables check, shellcheck. Every tool runs in a container.
+- `check/*.bats` — the static checks: butane build, ignition-validate,
+  quadlet dry-run, nftables check, shellcheck. Every tool runs in a container.
 - `lib/fixture.sh up|down` — starts/stops the fixture: a real Pocket ID and
   the real service container(s), wired with the repo's files. State lives in
   `${TMPDIR:-/tmp}/wysecloud-gitops-test` (addresses, test API key).

@@ -1,9 +1,9 @@
 # shellcheck shell=bash
-# Static checks for the repo, one test per step of the old bootstrap/check.sh:
-# build config.ign with butane, validate it, dry-run the quadlets, check the
-# nftables config and lint the shell scripts. Every tool runs in a container,
-# so the host needs only podman (and bats). Run from the repo root with:
-#   bats -r test/check/
+# Static checks for the repo: build config.ign with butane, validate it,
+# dry-run the quadlets, check the nftables config and lint the shell scripts.
+# Every tool runs in a container, so the host needs only podman (and bats).
+# Part of the suite in test/; run everything from the repo root with:
+#   bats -r test/
 
 setup() {
   REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/../.." && pwd)
