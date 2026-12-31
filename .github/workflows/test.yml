@@ -25,14 +25,17 @@ jobs:
           curl -sL https://github.com/bats-core/bats-core/archive/refs/tags/v1.11.0.tar.gz | tar xz -C /tmp
           sudo /tmp/bats-core-1.11.0/install.sh /usr/local
       - name: Run the test suite
-        # The junit report feeds test/lib/annotate.py, which prints
+        # bats' TAP output is teed to test-results/tap.txt (the console copy
+        # stays in the log) and parsed by test/lib/annotate.sh, which prints
         # ::error::/::notice:: workflow commands to this step's stdout; the
         # runner turns them into PR annotations, no token scopes needed.
-        # The step exits with bats' code, so the `test` check mirrors the
-        # suite; the annotator is best-effort (|| true) and cannot mask it.
+        # pipefail + || captures bats' code and the step exits with it, so
+        # the `test` check mirrors the suite; the annotator (|| true) is
+        # best-effort and cannot mask it.
         run: |
+          set -o pipefail
           mkdir -p test-results
           status=0
-          bats -r test/ --report-formatter junit -o test-results || status=$?
-          python3 test/lib/annotate.py test-results/report.xml || true
+          bats -r test/ | tee test-results/tap.txt || status=$?
+          bash test/lib/annotate.sh test-results/tap.txt || true
           exit "$status"
