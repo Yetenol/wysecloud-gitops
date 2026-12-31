@@ -9,12 +9,16 @@ claim requirements). Same command locally and in CI:
 bats -r test/        # needs bash, podman and bats on the host
 ```
 
-CI runs it in the `auth` job of `.github/workflows/ci.yml`. Everything that
-needs curl/jq/openssl runs in the driver image (`Containerfile.driver`), so
-the host needs nothing but podman.
+CI runs the static checks of `check/` in the `check` job and the auth suite in
+the `auth` job of `.github/workflows/ci.yml`. Everything that needs
+curl/jq/openssl runs in the driver image (`Containerfile.driver`), so the host
+needs nothing but podman.
 
 ## Layout
 
+- `check/*.bats` — the static checks, one test per step of the old
+  `bootstrap/check.sh`: butane build, ignition-validate, quadlet dry-run,
+  nftables check, shellcheck. Every tool runs in a container.
 - `lib/fixture.sh up|down` — starts/stops the fixture: a real Pocket ID and
   the real service container(s), wired with the repo's files. State lives in
   `${TMPDIR:-/tmp}/wysecloud-gitops-test` (addresses, test API key).

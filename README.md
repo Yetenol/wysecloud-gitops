@@ -14,16 +14,16 @@ Home server `wysecloud` as code: Fedora CoreOS running Podman quadlets. `etc/` a
 **Prerequisites**
 
 - [Podman](https://podman.io) — the only runtime needed; every check tool runs in a container
-- [bats](https://bats-core.readthedocs.io) — for the auth test suite
+- [bats](https://bats-core.readthedocs.io) — runs the check and auth test suites
 - Optional: [Jujutsu](https://jj-vcs.github.io/jj/) for the branch workflow below; plain git works just as well
 
-**Check**: build and validate the install config, the quadlets, the firewall and the shell scripts — the same script CI runs, needs only Podman:
+**Check**: build and validate the install config, the quadlets, the firewall and the shell scripts — the same tests CI runs, needs only Podman and bats:
 
 ```sh
-bootstrap/check.sh
+bats -r test/check/
 ```
 
-**Test**: the auth suite in [`test/`](test/README.md) runs the real services with the repo's config and drives real Pocket ID sign-in flows (needs bats in addition to Podman). CI runs both checks and tests.
+**Test**: the auth suite in [`test/`](test/README.md) runs the real services with the repo's config and drives real Pocket ID sign-in flows (needs bats in addition to Podman). `bats -r test/` runs both the check and the auth suite; CI runs both.
 
 ```sh
 bats -r test/
@@ -40,13 +40,12 @@ bats -r test/
 
 ## Integrate and deploy
 
-Push to a feature branch — CI runs `bootstrap/check.sh` and the bats suite, and `main` accepts only PRs that passed CI; you find test results or failure details on the [Pull Request](https://github.com/Yetenol/wysecloud-gitops/pulls). A merge to `main` deploys by itself: the GitHub webhook queues `wysecloud-gitops-sync` on the server, which fetches the repo and applies it (see [Event-based updates](#event-based-updates)). Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced — apply those changes by hand or reinstall. The example uses [Jujutsu](https://jj-vcs.github.io/jj/); plain git works just as well.
+Push to a feature branch — CI runs the check and auth bats suites, and `main` accepts only PRs that passed CI; you find test results or failure details on the [Pull Request](https://github.com/Yetenol/wysecloud-gitops/pulls). A merge to `main` deploys by itself: the GitHub webhook queues `wysecloud-gitops-sync` on the server, which fetches the repo and applies it (see [Event-based updates](#event-based-updates)). Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced — apply those changes by hand or reinstall. The example uses [Jujutsu](https://jj-vcs.github.io/jj/); plain git works just as well.
 
 ```sh
 # setup: brew install jj gh; jj git init --colocate; jj bookmark track main@origin
 jj git fetch
 jj new main -m "Add Miniflux"
-bootstrap/check.sh
 bats -r test/
 jj git push --named miniflux=@
 ```

@@ -8,13 +8,21 @@ on:
 permissions: {}
 
 jobs:
+  # Static checks as bats tests: butane build, ignition-validate, quadlet
+  # dry-run, nftables check, shellcheck (see test/check/static.bats).
   check:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - run: bootstrap/check.sh
+      - name: Install podman and bats
+        run: |
+          command -v podman >/dev/null || { sudo apt-get update && sudo apt-get install -y podman; }
+          curl -sL https://github.com/bats-core/bats-core/archive/refs/tags/v1.11.0.tar.gz | tar xz -C /tmp
+          sudo /tmp/bats-core-1.11.0/install.sh /usr/local
+      - name: Run the static checks
+        run: bats -r test/check/
       - uses: actions/upload-artifact@v7
         with:
           name: config.ign
@@ -35,7 +43,7 @@ jobs:
           curl -sL https://github.com/bats-core/bats-core/archive/refs/tags/v1.11.0.tar.gz | tar xz -C /tmp
           sudo /tmp/bats-core-1.11.0/install.sh /usr/local
       - name: Run the test suite
-        run: bats -r test/
+        run: bats -r test/auth/
 
   # Publish the checked config.ign as the latest release, unless it is
   # unchanged. Installers fetch releases/latest/download/config.ign.
