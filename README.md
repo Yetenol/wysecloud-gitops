@@ -26,10 +26,10 @@ Home server `wysecloud`: Fedora CoreOS running Podman quadlets, deployed by merg
 bats -r test/
 ```
 
-**Run a service locally**: try a quadlet's configuration against a local Pocket ID — in a browser or with the scripted sign-in flows. One command ensures the identity fixture, starts the stack from its quadlet (rewriting only what must differ in test mode — URLs, ports, secret paths), prints its localhost address and streams the service logs; Ctrl-C stops the stack, and the fixture too if the command started it:
+**Run a service locally**: try a quadlet's configuration against a local Pocket ID — in a browser or with the scripted sign-in flows. One command ensures the identity fixture, starts the stack from its quadlet (rewriting only what must differ in test mode — URLs, ports, secret paths), prints its localhost address, opens it in the default browser (`RUN_NO_OPEN=1` to skip) and streams the service logs; Ctrl-C stops the stack, and the fixture too if the command started it:
 
 ```sh
-bash test/lib/run.sh filebrowser    # prints the URL + a login code, streams logs, Ctrl-C to stop
+bash test/lib/run.sh filebrowser    # opens http://localhost:8080 + prints a login code, streams logs, Ctrl-C to stop
 ```
 
 Invoked through `bash`: the scripts are not tracked executable (the bit does not survive a Windows working copy), so run them as `bash <script>` rather than `./<script>`.

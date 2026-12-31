@@ -4,9 +4,10 @@
 # owns the whole lifecycle:
 #   1. ensures the shared fixture is up (starts it if not; reuses it if it is),
 #   2. starts the stack from its quadlet (test/lib/quadlet-up.sh),
-#   3. prints the stack's localhost URL, a fresh single-use login code for
+#   3. prints the stack's localhost URL and a fresh single-use login code for
 #      browser sign-in (unless --no-code; the fixture is ephemeral, so every
-#      run needs a new one), and streams the service's logs in the foreground,
+#      run needs a new one), hands the URL to the default browser (unless
+#      RUN_NO_OPEN=1) and streams the service's logs in the foreground,
 #   4. on Ctrl-C (or when the service container exits) stops the stack — and
 #      the fixture too, if this command started it. A fixture that was already
 #      running is left running; only this run's containers are stopped.
@@ -36,6 +37,26 @@ case ${1:-} in
   '') ;;
   *) die "unknown argument: $1 (usage: run.sh <quadlet-name> [--no-code])" ;;
 esac
+
+# Hand a URL to the desktop's default browser, detached so it never blocks the
+# log stream. Honors $BROWSER (a single command); returns 1 when no opener
+# exists (headless box), leaving the URL printed above as the fallback.
+open_url() {
+  local -a opener
+  if [ -n "${BROWSER:-}" ]; then
+    opener=("$BROWSER")
+  elif command -v xdg-open >/dev/null 2>&1; then
+    opener=(xdg-open)
+  elif command -v open >/dev/null 2>&1; then
+    opener=(open)
+  elif command -v cmd.exe >/dev/null 2>&1; then
+    opener=(cmd.exe /c start)
+  else
+    return 1
+  fi
+  "${opener[@]}" "$1" >/dev/null 2>&1 &
+  disown
+}
 
 [ -f "$QUADLET" ] || die "no quadlet $QUADLET"
 
@@ -82,7 +103,7 @@ fi
 [ -f "$STATE/containers" ] && cp "$STATE/containers" "$BEFORE"
 bash "$REPO/test/lib/quadlet-up.sh" "$NAME"
 
-# --- 3. print the URL, a login code, and stream the logs -------------------------
+# --- 3. print the URL and login code, open the URL, stream the logs ------------
 CNAME=wysecloud-test-$(sed -n 's/^ContainerName=//p' "$QUADLET" | head -1)
 CNAME=${CNAME:-wysecloud-test-$NAME}
 URL=$(sed -n "s/^${VAR}=//p" "$STATE/state.env")
@@ -103,5 +124,12 @@ if [ "$NO_CODE" = 0 ]; then
 fi
 echo "  Ctrl-C to stop (service logs below)"
 echo
+if [ -z "${RUN_NO_OPEN:-}" ]; then
+  if open_url "$URL"; then
+    log "opened $URL in the default browser (set RUN_NO_OPEN=1 to skip)"
+  else
+    log "no browser opener found — open $URL by hand"
+  fi
+fi
 podman logs -f "$CNAME"
 log "service container stopped"

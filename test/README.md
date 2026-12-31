@@ -34,11 +34,12 @@ but podman.
   fixture, with test-mode rewrites derived from the repo's own declarations
   (see Design). Registers the containers and `<NAME>_URL` in the state dir.
 - `lib/run.sh <name>` — the single interactive command (`dotnet run` style):
-  ensures the fixture is up, starts the stack, prints its URL and streams the
-  service logs in the foreground; Ctrl-C stops the stack, and the fixture too
-  if the command started it (a fixture that was already running is left
-  running). Also prints a fresh single-use login code for browser sign-in
-  (`--no-code` suppresses it; mint more with `lib/login-code.sh`).
+  ensures the fixture is up, starts the stack, prints its URL and a fresh
+  single-use login code for browser sign-in (`--no-code` suppresses it; mint
+  more with `lib/login-code.sh`), opens the URL in the default browser
+  (`RUN_NO_OPEN=1` to skip, `$BROWSER` to override) and streams the service
+  logs in the foreground; Ctrl-C stops the stack, and the fixture too if the
+  command started it (a fixture that was already running is left running).
 - `lib/routemap.sh` — sourced module: the map from public URLs to containers
   and their test host ports, derived from `etc/traefik/dynamic/*.yml`, the
   quadlets' `ContainerName`s and `hints/`.
