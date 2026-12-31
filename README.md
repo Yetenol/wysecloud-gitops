@@ -37,7 +37,7 @@ bats -r test/
 
 ## Integrate and deploy
 
-Push to a feature branch — CI runs `bats -r test/`, and `main` accepts only PRs that passed CI; you find test results or failure details on the [Pull Request](https://github.com/Yetenol/wysecloud-gitops/pulls). A merge to `main` deploys by itself: the GitHub webhook queues `wysecloud-gitops-sync` on the server, which fetches the repo and applies it (see [Event-based updates](#event-based-updates)). Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced — apply those changes by hand or reinstall. The example uses [Jujutsu](https://jj-vcs.github.io/jj/); plain git works just as well.
+Push to a feature branch — CI runs `bats -r test/`, and `main` accepts only PRs that passed CI; you find test results or failure details on the [Pull Request](https://github.com/Yetenol/wysecloud-gitops/pulls). A merge to `main` deploys by itself: the GitHub webhook queues `wysecloud-gitops-sync` on the server, which fetches the repo and applies it. Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced — apply those changes by hand or reinstall. The example uses [Jujutsu](https://jj-vcs.github.io/jj/); plain git works just as well.
 
 ```sh
 # setup: brew install jj; jj git init --colocate; jj bookmark track main@origin
