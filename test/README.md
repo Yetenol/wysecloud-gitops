@@ -37,7 +37,8 @@ but podman.
   ensures the fixture is up, starts the stack, prints its URL and streams the
   service logs in the foreground; Ctrl-C stops the stack, and the fixture too
   if the command started it (a fixture that was already running is left
-  running).
+  running). Also prints a fresh single-use login code for browser sign-in
+  (`--no-code` suppresses it; mint more with `lib/login-code.sh`).
 - `lib/routemap.sh` — sourced module: the map from public URLs to containers
   and their test host ports, derived from `etc/traefik/dynamic/*.yml`, the
   quadlets' `ContainerName`s and `hints/`.
@@ -49,6 +50,10 @@ but podman.
   btrfs), in the driver image: secret-generation logic and variable names
   come from the repo verbatim.
 - `lib/seed.sh` — creates the test users through Pocket ID's admin API.
+- `lib/login-code.sh` — mints a one-time login code for browser sign-in
+  (host wrapper; the minting runs in the driver image via
+  `lib/login-code-mint.sh`). Prints the code on stdout, the sign-in page URL
+  and an optional full link (with a `redirect` argument) on stderr.
 - `lib/flow-*.sh` — the sign-in flows, run in the driver image.
 - `lib/annotate.sh` — turns bats' TAP output into PR annotations in CI
   (stdout workflow commands, no token scopes).

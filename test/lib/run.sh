@@ -4,13 +4,14 @@
 # owns the whole lifecycle:
 #   1. ensures the shared fixture is up (starts it if not; reuses it if it is),
 #   2. starts the stack from its quadlet (test/lib/quadlet-up.sh),
-#   3. prints the stack's localhost URL and streams the service's logs in the
-#      foreground,
+#   3. prints the stack's localhost URL, a fresh single-use login code for
+#      browser sign-in (unless --no-code; the fixture is ephemeral, so every
+#      run needs a new one), and streams the service's logs in the foreground,
 #   4. on Ctrl-C (or when the service container exits) stops the stack — and
 #      the fixture too, if this command started it. A fixture that was already
 #      running is left running; only this run's containers are stopped.
 #
-# Usage: bash test/lib/run.sh <quadlet-name>
+# Usage: bash test/lib/run.sh <quadlet-name> [--no-code]
 # Invoked through bash: the scripts are not tracked executable (the bit does
 # not survive a Windows working copy).
 #
@@ -20,13 +21,21 @@
 # "fixture up, run all service tests, fixture down" command.
 set -euo pipefail
 
-NAME=${1:?usage: run.sh <quadlet-name>}
+NAME=${1:?usage: run.sh <quadlet-name> [--no-code]}
+shift
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test}
 QUADLET=$REPO/etc/containers/systemd/$NAME.container
 
 log() { echo "run[$NAME]: $*" >&2; }
 die() { log "$*"; exit 1; }
+
+NO_CODE=0
+case ${1:-} in
+  --no-code) NO_CODE=1 ;;
+  '') ;;
+  *) die "unknown argument: $1 (usage: run.sh <quadlet-name> [--no-code])" ;;
+esac
 
 [ -f "$QUADLET" ] || die "no quadlet $QUADLET"
 
@@ -73,13 +82,25 @@ fi
 [ -f "$STATE/containers" ] && cp "$STATE/containers" "$BEFORE"
 bash "$REPO/test/lib/quadlet-up.sh" "$NAME"
 
-# --- 3. print the URL and stream the logs ----------------------------------------
+# --- 3. print the URL, a login code, and stream the logs -------------------------
 CNAME=wysecloud-test-$(sed -n 's/^ContainerName=//p' "$QUADLET" | head -1)
 CNAME=${CNAME:-wysecloud-test-$NAME}
 URL=$(sed -n "s/^${VAR}=//p" "$STATE/state.env")
 [ -n "$URL" ] || die "no $VAR in $STATE/state.env — the service has no routable test port"
+PURL=$(sed -n 's/^POCKET_ID_URL=//p' "$STATE/state.env")
 echo
 echo "  $NAME running at $URL"
+if [ "$NO_CODE" = 0 ]; then
+  # best-effort: a fresh single-use login code for browser sign-in, via the
+  # standalone helper (reused, not duplicated). The fixture is ephemeral, so
+  # every run needs a new code.
+  if CODE=$(bash "$REPO/test/lib/login-code.sh" 2>/dev/null); then
+    echo "  sign in with this login code (single-use): $CODE"
+    echo "  enter it at $PURL/login/alternative/code"
+  else
+    log "could not mint a login code — run: bash test/lib/login-code.sh"
+  fi
+fi
 echo "  Ctrl-C to stop (service logs below)"
 echo
 podman logs -f "$CNAME"
