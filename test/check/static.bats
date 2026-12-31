@@ -13,22 +13,19 @@ setup() {
   FCOS=quay.io/fedora/fedora-coreos:stable
 }
 
-# Transpile config.bu and validate the result in one pipeline, without
-# writing config.ign anywhere. pipefail makes a butane failure fail the
+# Transpile config.bu via bootstrap/build.sh — the single source for the
+# butane pin and flags — and validate the result in one pipeline, without
+# writing config.ign anywhere. pipefail makes a build failure fail the
 # pipeline too, not just a validator failure.
 transpile_and_validate() {
   set -o pipefail
-  "$PODMAN" run --rm -i -v "$PWD":/pwd:z -w /pwd \
-    quay.io/coreos/butane:release --strict --pretty --files-dir . \
-    < bootstrap/config.bu |
+  env OUT=/dev/stdout ./bootstrap/build.sh |
     "$PODMAN" run --rm -i quay.io/coreos/ignition-validate:release -
 }
 
 @test "butane: config.bu transpiles cleanly" {
-  # bats captures the Ignition JSON on stdout; nothing is written to disk.
-  run "$PODMAN" run --rm -i -v "$PWD":/pwd:z -w /pwd \
-    quay.io/coreos/butane:release --strict --pretty --files-dir . \
-    < bootstrap/config.bu
+  # OUT=/dev/null discards the JSON; nothing is written to disk.
+  run env OUT=/dev/null ./bootstrap/build.sh
   [ "$status" -eq 0 ]
 }
 
