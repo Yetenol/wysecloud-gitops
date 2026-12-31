@@ -41,12 +41,14 @@ rand_hex() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 
 # driver <repo-script> [podman-run-args...] — run a repo script in the driver
 # image with the repo at /pwd (ro) and the state dir at /tmp/test (rw).
+# Invoked through bash: the executable bit does not survive a Windows working
+# copy (core.fileMode=false), but CI checks the repo out on Linux.
 driver() {
   local script=$1; shift
   podman run --rm --network host \
     -v "$PWD":/pwd:ro,z -v "$STATE_DIR":/tmp/test:z \
     -e STATIC_API_KEY="$STATIC_API_KEY" \
-    "$@" "$DRIVER_IMAGE" "/pwd/$script"
+    "$@" "$DRIVER_IMAGE" bash "/pwd/$script"
 }
 
 wait_healthy() { # wait_healthy <container> <cmd...>

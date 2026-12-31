@@ -8,7 +8,9 @@
 
 setup_file() {
   REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/../.." && pwd)
-  run "$REPO_ROOT/test/lib/fixture.sh" up
+  # Invoke through bash, not by path: the executable bit does not survive a
+  # Windows working copy (core.fileMode=false), but CI checks out on Linux.
+  run bash "$REPO_ROOT/test/lib/fixture.sh" up
   if [ "$status" -ne 0 ]; then
     echo "$output" >&2
     false
@@ -16,7 +18,7 @@ setup_file() {
 }
 
 teardown_file() {
-  "$REPO_ROOT/test/lib/fixture.sh" down >/dev/null 2>&1 || true
+  bash "$REPO_ROOT/test/lib/fixture.sh" down >/dev/null 2>&1 || true
 }
 
 setup() {
@@ -30,7 +32,7 @@ flow() { # flow <username> <success|denied>
     -v "$REPO_ROOT":/pwd:ro,z \
     -e USERNAME="$1" -e EXPECT="$2" -e STATIC_API_KEY="$STATIC_API_KEY" \
     -e QUANTUM_URL="$QUANTUM_URL" -e POCKET_ID_URL="$POCKET_ID_URL" \
-    localhost/wysecloud-test-driver /pwd/test/lib/flow-quantum-login.sh
+    localhost/wysecloud-test-driver bash /pwd/test/lib/flow-quantum-login.sh
   if [ "$status" -ne 0 ]; then echo "$output"; fi
 }
 

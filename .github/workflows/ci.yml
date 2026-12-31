@@ -43,7 +43,6 @@ jobs:
         with:
           files: test-results/*.xml
           check_name: bats test results
-          comment_on_pr: true
 
   # Publish the checked config.ign as the latest release, unless it is
   # unchanged. Installers fetch releases/latest/download/config.ign.
