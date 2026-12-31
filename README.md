@@ -7,9 +7,9 @@
 [![Pocket ID](https://img.shields.io/website?url=https%3A%2F%2Fauth.yetenol.de%2Fhealthz&label=Pocket%20ID&up_message=up&down_message=down)](https://auth.yetenol.de)
 [![Quantum](https://img.shields.io/website?url=https%3A%2F%2Fbackups.yetenol.de%2Fhealth&label=Quantum&up_message=up&down_message=down)](https://backups.yetenol.de)
 
-Home server `wysecloud` as code: Fedora CoreOS running Podman quadlets. `etc/` and `usr/local/` are synced to the server as soon as a merge to `main` lands, systemd units and which of them are enabled included; `bootstrap/` builds the install config from them. Data and secrets live on the USB data disk, so the SSD can be reinstalled without a restore. The repo is public: never commit secrets.
+Home server `wysecloud`: Fedora CoreOS running Podman quadlets, deployed by merging to `main`. All services sit behind a reverse proxy with single sign-on through an OpenID Connect identity provider — the badges above link to each public URL. Data and secrets live on a separate USB data disk, so the SSD can be reinstalled without a restore. The repo is public: never commit secrets.
 
-- **Features**: [Event-based updates, auto updates, backups, recovery](docs/features.md)
+- **Features**: [Deployment, updates, backups, recovery](docs/features.md)
 
 ## Develop locally
 
@@ -56,5 +56,3 @@ The server may be accessed through local network ssh with the credential added i
 ssh wysecloud 'systemctl --failed' # anything not running
 ssh wysecloud 'journalctl -u wysecloud-gitops-sync -u "wysecloud-hook@*"' # what the last sync did
 ```
-
-- **Services**: the badges above link to each public URL (OpenCloud, Immich, Jellyfin, Miniflux, Pocket ID, Quantum).
