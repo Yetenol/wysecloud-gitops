@@ -17,8 +17,9 @@ but podman.
 
 ## Layout
 
-- `check/*.bats` — the static checks: butane build, ignition-validate,
-  quadlet dry-run, nftables check, shellcheck. Every tool runs in a container.
+- `check/*.bats` — the static checks: butane transpile + ignition-validate
+  (no files written), quadlet dry-run, nftables check, shellcheck. Every tool
+  runs in a container.
 - `lib/fixture.sh up|down` — starts/stops the fixture: a real Pocket ID and
   the real service container(s), wired with the repo's files. State lives in
   `${TMPDIR:-/tmp}/wysecloud-gitops-test` (addresses, test API key).

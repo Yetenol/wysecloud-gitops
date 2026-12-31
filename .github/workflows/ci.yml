@@ -9,7 +9,7 @@ permissions: {}
 
 jobs:
   # The whole bats suite, same tests as locally: the static checks (butane
-  # build, ignition-validate, quadlet dry-run, nftables, shellcheck) and the
+  # + ignition-validate, quadlet dry-run, nftables, shellcheck) and the
   # real sign-in flows against a test Pocket ID and the real service
   # containers, wired with this repo's own config (see test/README.md).
   test:
@@ -29,11 +29,6 @@ jobs:
         # --report-formatter junit writes test-results/report.xml next to the
         # normal TAP console output; the exit code still comes from the tests.
         run: mkdir -p test-results && bats -r test/ --report-formatter junit -o test-results
-      - uses: actions/upload-artifact@v7
-        with:
-          name: config.ign
-          path: bootstrap/config.ign
-          if-no-files-found: error
       # Publish the per-test results even when the suite failed, so the PR
       # shows which tests broke. GitHub has no native JUnit parsing, hence
       # the marketplace action.
@@ -44,8 +39,11 @@ jobs:
           files: test-results/*.xml
           check_name: bats test results
 
-  # Publish the checked config.ign as the latest release, unless it is
-  # unchanged. Installers fetch releases/latest/download/config.ign.
+  # Build config.ign from this commit with the same bootstrap/build.sh used
+  # locally, compare it with the latest release and publish a new release
+  # only when it changed. Installers fetch releases/latest/download/config.ign.
+  # No files are shared with the test job, but needs: still gates the release
+  # on the suite, so a config that fails validation never becomes latest.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: test
@@ -59,17 +57,19 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: config.ign
-          path: new
+      - uses: actions/checkout@v7
+      - name: Install podman
+        run: |
+          command -v podman >/dev/null || { sudo apt-get update && sudo apt-get install -y podman; }
+      - name: Build config.ign
+        run: ./bootstrap/build.sh
       - name: Create release if config.ign changed
         run: |
           if gh release download --pattern config.ign --dir old 2>/dev/null \
-             && cmp -s old/config.ign new/config.ign; then
+             && cmp -s old/config.ign bootstrap/config.ign; then
             echo "config.ign equals the latest release, nothing to do"
             exit 0
           fi
           tag="config-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
-          gh release create "$tag" new/config.ign --latest --target "$GITHUB_SHA" \
+          gh release create "$tag" bootstrap/config.ign --latest --target "$GITHUB_SHA" \
             --title "$tag" --notes "config.ign built from $GITHUB_SHA"
