@@ -26,18 +26,31 @@
 # Usage: test/lib/fixture.sh up | down
 # Host needs: bash, podman, coreutils. Everything that needs curl/jq/openssl
 # runs in the driver image (test/Containerfile.driver).
+#
+# WYSE_TEST_ID (optional, lowercase letters/digits/dashes, e.g. a git worktree
+# name) isolates this instance from another one on the same host: the state
+# dir, container names, the data volume and the driver image tag all carry
+# the ID. Host ports are NOT isolated — Pocket ID still binds 1411 — so two
+# instances cannot run stacks simultaneously (test/README.md, "One stack at a
+# time"). STATE overrides the state dir like in the other test/lib scripts.
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-STATE_DIR="${TMPDIR:-/tmp}/wysecloud-gitops-test"
-DRIVER_IMAGE=localhost/wysecloud-test-driver
+STATE_DIR="${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}}"
+DRIVER_IMAGE=localhost/wysecloud-test-driver${WYSE_TEST_ID:+:$WYSE_TEST_ID}
 POCKET_ID_IMAGE=ghcr.io/pocket-id/pocket-id:v3          # = pocket-id.container
-PID_NAME=wysecloud-test-pocket-id
+PID_NAME=wysecloud-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}-pocket-id
+PID_VOLUME=wysecloud-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}-pid-data
 POCKET_ID_URL=http://localhost:1411   # must match the route map (pocket-id.yml)
 
 log() { echo "$*" >&2; }
 die() { log "$*"; exit 1; }
+
+case ${WYSE_TEST_ID:-} in
+  '') ;;
+  *[!a-z0-9-]*) die "WYSE_TEST_ID must be lowercase letters, digits and dashes (got: $WYSE_TEST_ID)";;
+esac
 
 rand_b64() { head -c 32 /dev/urandom | base64; }
 rand_hex() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
@@ -86,7 +99,7 @@ up() {
     -e AUTO_CREATE_CLIENT_SECRET=false \
     -e ENCRYPTION_KEY="$ENCRYPTION_KEY" \
     -e STATIC_API_KEY="$STATIC_API_KEY" \
-    -v wysecloud-test-pid-data:/app/data \
+    -v "$PID_VOLUME":/app/data \
     "$POCKET_ID_IMAGE" >/dev/null
   wait_healthy "$PID_NAME" /app/pocket-id healthcheck
   # host-side check, in the driver image so the host needs no curl: the port
@@ -127,7 +140,7 @@ down() {
     done < "$STATE_DIR/containers"
   fi
   podman rm -f "$PID_NAME" >/dev/null 2>&1 || true
-  podman volume rm -f wysecloud-test-pid-data >/dev/null 2>&1 || true
+  podman volume rm -f "$PID_VOLUME" >/dev/null 2>&1 || true
   # files a container wrote with its own uid (e.g. postgres) belong to a
   # subuid the host user cannot delete directly; podman unshare maps them
   rm -rf "$STATE_DIR" 2>/dev/null || podman unshare rm -rf "$STATE_DIR"

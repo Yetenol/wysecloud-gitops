@@ -27,7 +27,8 @@ but podman.
   `etc/pocket-id/` applied by the repo's own `wysecloud-pocket-id-apply` and
   test users seeded through the admin API. No service containers — those are
   started per test file (below). State lives in
-  `${TMPDIR:-/tmp}/wysecloud-gitops-test` (addresses, test API key, the list
+  `${TMPDIR:-/tmp}/wysecloud-gitops-test` — suffixed with `-$WYSE_TEST_ID`
+  when that is set, or `$STATE` outright (addresses, test API key, the list
   of started containers).
 - `lib/quadlet-up.sh <name>` — the general service fixture: starts the stack
   declared by `etc/containers/systemd/<name>.container` against the running
@@ -101,8 +102,16 @@ but podman.
   the admin API.
 - The flow follows redirects the way a browser does, including Pocket ID's
   consent interaction (`/api/oidc/interactions/:id/complete`).
+- **`WYSE_TEST_ID` isolates instances, not ports.** Exporting
+  `WYSE_TEST_ID=<name>` (lowercase letters/digits/dashes, e.g. the git
+  worktree name) before `bats -r test/` or `run.sh` suffixes the state dir,
+  container names, the Pocket ID data volume and the driver image tag, so two
+  worktrees on one host no longer share state or stop each other's
+  containers. Host ports are still shared (below), so stacks still run one at
+  a time; `STATE` overrides the state dir outright.
 - **One stack at a time**: containers bind their ports on the host network,
-  so a test file's stack must not overlap another's. Each `auth/*.bats` file
+  so a test file's stack must not overlap another's — `WYSE_TEST_ID` does not
+  change this, it isolates names and state only. Each `auth/*.bats` file
   runs its own fixture lifecycle (`setup_file`/`teardown_file`), and bats
   runs files sequentially.
 

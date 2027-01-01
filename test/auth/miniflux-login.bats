@@ -30,7 +30,7 @@ teardown_file() {
 setup() {
   REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/../.." && pwd)
   # shellcheck disable=SC1091
-  source "${TMPDIR:-/tmp}/wysecloud-gitops-test/state.env"
+  source "${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}}/state.env"
 }
 
 @test "Miniflux: sign-in through Pocket ID completes (PKCE)" {
@@ -38,7 +38,7 @@ setup() {
     -v "$REPO_ROOT":/pwd:ro,z \
     -e USERNAME=quantum-test -e STATIC_API_KEY="$STATIC_API_KEY" \
     -e MINIFLUX_URL="$MINIFLUX_URL" -e POCKET_ID_URL="$POCKET_ID_URL" \
-    localhost/wysecloud-test-driver bash /pwd/test/lib/flow-miniflux-login.sh
+    "localhost/wysecloud-test-driver${WYSE_TEST_ID:+:$WYSE_TEST_ID}" bash /pwd/test/lib/flow-miniflux-login.sh
   if [ "$status" -ne 0 ]; then echo "$output"; fi
   [ "$status" -eq 0 ]
   [[ "$output" == *"FLOW OK"* ]]

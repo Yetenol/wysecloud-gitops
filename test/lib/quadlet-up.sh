@@ -36,17 +36,25 @@
 # down stops them), $STATE/stack-containers (hostname rewrites) and
 # <NAME>_URL in $STATE/state.env (for flows and interactive poking).
 # Run one stack at a time: containers bind their ports on the host network.
+# WYSE_TEST_ID (optional, lowercase letters/digits/dashes) suffixes the state
+# dir, container names and driver image tag so several git worktrees can hold
+# independent instances; host ports are still shared (one stack at a time).
 set -euo pipefail
 
 NAME=${1:?usage: quadlet-up.sh <quadlet-name>}
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test}
+STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}}
 QUADLETS=$REPO/etc/containers/systemd
-DRIVER_IMAGE=localhost/wysecloud-test-driver
+DRIVER_IMAGE=localhost/wysecloud-test-driver${WYSE_TEST_ID:+:$WYSE_TEST_ID}
 HINTS=$REPO/test/hints/$NAME.env
 
 log() { echo "quadlet-up[$NAME]: $*" >&2; }
 die() { log "$*"; exit 1; }
+
+case ${WYSE_TEST_ID:-} in
+  '') ;;
+  *[!a-z0-9-]*) die "WYSE_TEST_ID must be lowercase letters, digits and dashes (got: $WYSE_TEST_ID)";;
+esac
 
 [ -f "$QUADLETS/$NAME.container" ] || die "no quadlet $QUADLETS/$NAME.container"
 [ -f "$STATE/state.env" ] || die "fixture not up ($STATE/state.env missing) — run test/lib/fixture.sh up first"
@@ -119,7 +127,7 @@ while IFS= read -r line || [ -n "$line" ]; do
 done < "$QUADLETS/$NAME.container"
 
 CONTAINER_NAME=${C[ContainerName]:-$NAME}
-CNAME=wysecloud-test-$CONTAINER_NAME
+CNAME=wysecloud-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}-$CONTAINER_NAME
 log "parsed $NAME.container (container $CONTAINER_NAME)"
 
 # --- conditions ----------------------------------------------------------------

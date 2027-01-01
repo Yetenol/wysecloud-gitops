@@ -13,7 +13,7 @@
 #     mode must bind a different host port (filebrowser: 80 -> 8080)
 #
 # Expects REPO (default: the repo root, self-located) and optionally STATE,
-# HINTS_DIR. Provides:
+# HINTS_DIR, WYSE_TEST_ID. Provides:
 #   test_port_of <container>   — test host port; fails if undeterminable
 #   rewrite_value <string>     — public URLs + container hostnames -> localhost
 #                                 (for env values and config file lines)
@@ -25,7 +25,12 @@
 #                                 rewrite_value maps their URL hosts to localhost)
 
 REPO=${REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
-STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test}
+# WYSE_TEST_ID (optional, lowercase letters/digits/dashes, e.g. a git worktree
+# name) isolates one test instance from another on the same host: the state
+# dir carries the ID (container/volume/image names get it in fixture.sh,
+# quadlet-up.sh, run.sh). Host ports are NOT isolated by it — stacks still
+# bind their route-map ports on the host network (one stack at a time).
+STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}}
 HINTS_DIR=${HINTS_DIR:-$REPO/test/hints}
 
 declare -A ROUTE_CONTAINER=()    # public host -> container name
