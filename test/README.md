@@ -50,7 +50,11 @@ but podman.
 - `lib/setup-snippet.sh` — runs a service's real setup snippet
   (`usr/local/lib/wysecloud/setup/<svc>`) with test helpers (mkdir instead of
   btrfs), in the driver image: secret-generation logic and variable names
-  come from the repo verbatim.
+  come from the repo verbatim. A snippet that starts a container itself
+  (opencloud's `opencloud init`) cannot run podman in the driver image, so
+  the call is recorded and `quadlet-up.sh` replays it on the host right after
+  the snippet finishes — same arguments, same output redirect, same rootless
+  ownership mapping.
 - `lib/seed.sh` — creates the test users through Pocket ID's admin API.
 - `lib/login-code.sh` — mints a one-time login code for browser sign-in
   (host wrapper; the minting runs in the driver image via
@@ -78,8 +82,9 @@ but podman.
   `quadlet-up.sh` translates `Image`, `Environment`, `EnvironmentFile`,
   `Volume`, `User`, `PodmanArgs`, `Exec` and `HealthCmd` into `podman run`
   args, resolves `[Unit]` dependencies (`wysecloud-setup@<svc>` runs the real
-  setup snippet; `<x>.service` with a quadlet starts recursively), and
-  rewrites only what must differ in test mode:
+  setup snippet; `<x>.service` with a quadlet starts recursively; non-service
+  units like `network-online.target` are ignored — there is no systemd in
+  test mode), and rewrites only what must differ in test mode:
   - public `https://<host>.yetenol.de` URLs → `http://localhost:<port>`,
     with the port derived from the traefik route map plus `hints/`;
   - container hostnames in URL position → `localhost` (e.g. the
@@ -90,7 +95,13 @@ but podman.
   - the listen port, when `hints/` says the test port must differ from
     production or `WYSE_TEST_PORT_OFFSET` shifts it
     (`TEST_LISTEN_CONFIG`/`TEST_LISTEN_KEY` for config files, `TEST_LISTEN_ENV`
-    for env vars, `TEST_LISTEN_ARGS` for image CMD args).
+    for env vars, `TEST_LISTEN_ARGS` for image CMD args);
+  - a setup snippet that starts a container itself (opencloud's
+    `opencloud init`) defers the run: the driver image has no podman, so
+    `setup-snippet.sh` records the call (arguments and output redirect) and
+    `quadlet-up.sh` replays it on the host under `podman unshare` right after
+    the snippet finishes — same rootless ownership mapping as a directly
+    started stack container.
   Every other field — `pkceEnabled`, `allowedGroups`, scopes, `adminGroup`,
   read-only sources — comes from the repo **verbatim**, so a config bug in
   the repo fails the test. `prepare.sh` fails loudly if the repo config
@@ -173,7 +184,9 @@ login code → consent → callback → authenticated session.
    see `hints/filebrowser.env` for the recognized keys. Under
    `WYSE_TEST_PORT_OFFSET` every port-binding container needs a listen remap
    hint (`TEST_LISTEN_ENV` / `TEST_LISTEN_CONFIG` / `TEST_LISTEN_ARGS`) or the
-   run dies loudly; at offset 0 production ports are kept.
+   run dies loudly; at offset 0 production ports are kept. A setup snippet
+   that starts a container itself (opencloud's `opencloud init`) needs no
+   hint — the run is deferred to the host automatically (see Design).
 2. Write `lib/flow-<app>.sh` (runs in the driver image; copy the structure
    of `flow-quantum-login.sh`) and `auth/<app>.bats` (copy
    `auth/miniflux-login.bats`: fixture up, `quadlet-up.sh <name>`, flow).
