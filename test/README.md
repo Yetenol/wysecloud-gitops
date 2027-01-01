@@ -33,14 +33,18 @@ but podman.
 - `lib/quadlet-up.sh <name>` — the general service fixture: starts the stack
   declared by `etc/containers/systemd/<name>.container` against the running
   fixture, with test-mode rewrites derived from the repo's own declarations
-  (see Design). Registers the containers and `<NAME>_URL` in the state dir.
-- `lib/run.sh <name>` — the single interactive command (`dotnet run` style):
-  ensures the fixture is up, starts the stack, prints its URL and a fresh
-  single-use login code for browser sign-in (`--no-code` suppresses it; mint
-  more with `lib/login-code.sh`), opens the URL in the default browser
-  (`RUN_NO_OPEN=1` to skip, `$BROWSER` to override) and streams the service
-  logs in the foreground; Ctrl-C stops the stack, and the fixture too if the
-  command started it (a fixture that was already running is left running).
+  (see Design). `<name>` is the quadlet file base name or the public service
+  name (`immich` → the `immich-server` quadlet behind the `photos.yetenol.de`
+  route, resolved via `routemap.sh`). Registers the containers and
+  `<NAME>_URL` in the state dir.
+- `lib/run.sh <name>` — the single interactive command (`dotnet run` style),
+  taking the same names as `quadlet-up.sh`: ensures the fixture is up, starts
+  the stack, prints its URL and a fresh single-use login code for browser
+  sign-in (`--no-code` suppresses it; mint more with `lib/login-code.sh`),
+  opens the URL in the default browser (`RUN_NO_OPEN=1` to skip, `$BROWSER`
+  to override) and streams the service logs in the foreground; Ctrl-C stops
+  the stack, and the fixture too if the command started it (a fixture that
+  was already running is left running).
 - `lib/routemap.sh` — sourced module: the map from public URLs to containers
   and their test host ports, derived from `etc/traefik/dynamic/*.yml`, the
   quadlets' `ContainerName`s and `hints/`, shifted by `WYSE_TEST_PORT_OFFSET`.
@@ -74,7 +78,9 @@ but podman.
   (stdout workflow commands, no token scopes).
 - `hints/<name>.env` — per-service test hints: only what the repo's
   conventions cannot express (a deviating test port, a listen port remap for
-  `WYSE_TEST_PORT_OFFSET`, an emulated dependency, a manual condition file).
+  `WYSE_TEST_PORT_OFFSET`, an emulated dependency, a skipped host-file
+  volume, a manual condition file). Per-service logic beyond hints lives in
+  the `lib/prestart-<name>.sh` / `lib/apply-<name>.sh` hooks.
 - `auth/*.bats` — the tests; `setup_file` brings the fixture up and starts
   the service stack with `quadlet-up.sh`, once per file.
 - `Containerfile.driver` — alpine + bash/curl/jq/openssl.
@@ -100,9 +106,16 @@ but podman.
     with the port derived from the traefik route map plus `hints/`;
   - container hostnames in URL position → `localhost` (e.g. the
     `DATABASE_URL` a setup snippet generates for `miniflux_postgres`);
+    bare container hostnames (immich's `DB_HOSTNAME=immich_postgres`) cannot
+    be rewritten safely — an env value can equal a container name without
+    meaning the host (`OAUTH2_CLIENT_ID=miniflux`) — so every stack
+    container name is mapped to loopback via `podman run --add-host` instead;
   - `/var/mnt/data` → the state dir (volume sources, `EnvironmentFile`
     locations); repo config files mounted from `/etc` → rewritten copies in
-    the state dir;
+    the state dir, patchable in test mode by the `lib/prestart-<name>.sh`
+    hook (immich flips `oauth.autoRegister`); host paths outside
+    `/var/mnt/data` and `/etc` die loudly (skip them via
+    `TEST_SKIP_VOLUMES`);
   - the listen port, when `hints/` says the test port must differ from
     production or `WYSE_TEST_PORT_OFFSET` shifts it
     (`TEST_LISTEN_CONFIG`/`TEST_LISTEN_KEY` for config files, `TEST_LISTEN_ENV`
@@ -184,6 +197,39 @@ offset). The flow
 drives the authorization-code flow **with PKCE** (`pkceEnabled: true` in
 `miniflux.json`): login initiation → authorize with an S256 challenge →
 login code → consent → callback → authenticated session.
+
+## Running the Immich stack
+
+`bash test/lib/run.sh immich` resolves the public service name to the
+`immich-server` quadlet (via `etc/traefik/dynamic/immich.yml`) and starts
+its dependencies from their own quadlets: `immich-postgres`, `immich-redis`
+(Valkey) and `immich-machine-learning`. The test-mode deviations, all
+declared in `test/hints/immich-*.env`:
+
+- `/etc/localtime` is skipped (a host file, not a repo file; `TZ` is set
+  anyway), and so are the ML container's `/var/lib/immich/model-cache`
+  (a host path outside `/var/mnt/data`; models download into the
+  container layer instead) and the OpenCloud Pictures external library
+  (the fixture has no OpenCloud, and a fresh Immich has no library
+  pointing at `/pictures`);
+- `lib/prestart-immich-server.sh` patches two oauth settings in the
+  state-dir copy of `etc/immich/immich-config.json`: `autoRegister` →
+  `true` (production deliberately disables auto-registration, but a
+  fresh ephemeral instance has no users, so every sign-in would fail
+  with "OAuth authentication failed") and `allowInsecureRequests` →
+  `true` (the fixture issuer is plain http localhost, which immich's
+  OIDC discovery refuses otherwise; immich v3 has no env-var override
+  for config values). Fixture users are created on first sign-in, with
+  `roleClaim` mapping their Pocket ID group to the Immich role;
+- the listen port remap under `WYSE_TEST_PORT_OFFSET` is the
+  `TEST_LISTEN_ENV=IMMICH_PORT` hint (the server and `immich-healthcheck`
+  both read that env), but the stack does not support an offset yet: the
+  run dies loudly at the first port-binding dependency (postgres, redis,
+  ML — their hints declare the port but no remap) rather than silently
+  colliding with another instance.
+
+There is no `auth/immich-login.bats` flow yet — the stack is exercised
+through `run.sh` only.
 
 ## Adding a test for a new app
 
