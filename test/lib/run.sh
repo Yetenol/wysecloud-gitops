@@ -4,9 +4,9 @@
 # owns the whole lifecycle:
 #   1. ensures the shared fixture is up (starts it if not; reuses it if it is),
 #   2. starts the stack from its quadlet (test/lib/quadlet-up.sh),
-#   3. prints the stack's localhost URL and a fresh single-use login code for
-#      browser sign-in (unless --no-code; the fixture is ephemeral, so every
-#      run needs a new one), hands the URL to the default browser (unless
+#   3. prints the stack's localhost URL and a fresh single-use sign-in link
+#      (login code prefilled — unless --no-code; the fixture is ephemeral, so
+#      every run needs a new one), hands both to the default browser (unless
 #      RUN_NO_OPEN=1) and streams the service's logs in the foreground,
 #   4. on Ctrl-C (or when the service container exits) stops the stack — and
 #      the fixture too, if this command started it. A fixture that was already
@@ -119,21 +119,21 @@ fi
 [ -f "$STATE/containers" ] && cp "$STATE/containers" "$BEFORE"
 bash "$REPO/test/lib/quadlet-up.sh" "$NAME"
 
-# --- 3. print the URL and login code, open the URL, stream the logs ------------
+# --- 3. print the URL and sign-in link, open both, stream the logs --------------
 CNAME=$PREFIX$(sed -n 's/^ContainerName=//p' "$QUADLET" | head -1)
 CNAME=${CNAME:-$PREFIX$NAME}
 URL=$(sed -n "s/^${VAR}=//p" "$STATE/state.env")
 [ -n "$URL" ] || die "no $VAR in $STATE/state.env — the service has no routable test port"
-PURL=$(sed -n 's/^POCKET_ID_URL=//p' "$STATE/state.env")
 echo
 echo "  $NAME running at $URL"
+SIGNIN_LINK=""
 if [ "$NO_CODE" = 0 ]; then
-  # best-effort: a fresh single-use login code for browser sign-in, via the
-  # standalone helper (reused, not duplicated). The fixture is ephemeral, so
-  # every run needs a new code.
-  if CODE=$(bash "$REPO/test/lib/login-code.sh" 2>/dev/null); then
-    echo "  sign in with this login code (single-use): $CODE"
-    echo "  enter it at $PURL/login/alternative/code"
+  # best-effort: a fresh single-use sign-in link (login code prefilled) for
+  # browser sign-in, via the standalone helper (reused, not duplicated). The
+  # fixture is ephemeral, so every run needs a new code.
+  if SIGNIN_LINK=$(PRINT_LINK=1 bash "$REPO/test/lib/login-code.sh" 2>/dev/null); then
+    echo "  sign in: $SIGNIN_LINK"
+    echo "    (opens with the code prefilled — click Sign in, then reload the app tab)"
   else
     log "could not mint a login code — run: bash test/lib/login-code.sh"
   fi
@@ -145,6 +145,9 @@ if [ -z "${RUN_NO_OPEN:-}" ]; then
     log "opened $URL in the default browser (set RUN_NO_OPEN=1 to skip)"
   else
     log "no browser opener found — open $URL by hand"
+  fi
+  if [ -n "$SIGNIN_LINK" ]; then
+    open_url "$SIGNIN_LINK" || log "no browser opener found — open $SIGNIN_LINK by hand"
   fi
 fi
 podman logs -f "$CNAME"

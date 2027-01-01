@@ -36,11 +36,12 @@ but podman.
   (see Design). Registers the containers and `<NAME>_URL` in the state dir.
 - `lib/run.sh <name>` — the single interactive command (`dotnet run` style):
   ensures the fixture is up, starts the stack, prints its URL and a fresh
-  single-use login code for browser sign-in (`--no-code` suppresses it; mint
-  more with `lib/login-code.sh`), opens the URL in the default browser
-  (`RUN_NO_OPEN=1` to skip, `$BROWSER` to override) and streams the service
-  logs in the foreground; Ctrl-C stops the stack, and the fixture too if the
-  command started it (a fixture that was already running is left running).
+  single-use sign-in link (login code prefilled — one click; `--no-code`
+  suppresses it, mint more with `lib/login-code.sh`), opens both in the
+  default browser (`RUN_NO_OPEN=1` to skip, `$BROWSER` to override) and
+  streams the service logs in the foreground; Ctrl-C stops the stack, and the
+  fixture too if the command started it (a fixture that was already running
+  is left running).
 - `lib/routemap.sh` — sourced module: the map from public URLs to containers
   and their test host ports, derived from `etc/traefik/dynamic/*.yml`, the
   quadlets' `ContainerName`s and `hints/`, shifted by `WYSE_TEST_PORT_OFFSET`.
@@ -54,8 +55,9 @@ but podman.
 - `lib/seed.sh` — creates the test users through Pocket ID's admin API.
 - `lib/login-code.sh` — mints a one-time login code for browser sign-in
   (host wrapper; the minting runs in the driver image via
-  `lib/login-code-mint.sh`). Prints the code on stdout, the sign-in page URL
-  and an optional full link (with a `redirect` argument) on stderr.
+  `lib/login-code-mint.sh`). Prints the code on stdout (or the full sign-in
+  link with `PRINT_LINK=1`), and the ready-to-open link — code prefilled,
+  optional `redirect` argument — on stderr.
 - `lib/flow-*.sh` — the sign-in flows, run in the driver image.
 - `lib/annotate.sh` — turns bats' TAP output into PR annotations in CI
   (stdout workflow commands, no token scopes).
@@ -101,7 +103,10 @@ but podman.
 - **Pocket ID is passkey-only**; the admin-minted one-time login code (the
   same "Login code" action the admin UI offers) is the scriptable sign-in
   seam. Codes are single-use, so every flow run mints a fresh one through
-  the admin API.
+  the admin API. Browser sign-in carries the same code as a prefilled link
+  (`/login/alternative/code?code=...`, submitted on a click — Pocket ID
+  refuses cross-origin `redirect` targets, so the app tab is reloaded after
+  signing in); the scripted flows exchange the code directly through the API.
 - The flow follows redirects the way a browser does, including Pocket ID's
   consent interaction (`/api/oidc/interactions/:id/complete`).
 - **`WYSE_TEST_ID` + `WYSE_TEST_PORT_OFFSET` isolate instances.** Exporting

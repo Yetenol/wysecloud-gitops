@@ -2,14 +2,17 @@
 # shellcheck shell=bash
 # Runs in the driver image (invoked by test/lib/login-code.sh): mint a Pocket
 # ID one-time login code through the admin API — the same "Login code" action
-# the admin UI offers — and print it. The code is single-use; it is entered on
-# the login page's code alternative (POCKET_ID_URL/login/alternative/code).
+# the admin UI offers — and print it. The code is single-use; the sign-in link
+# opens the login page's code alternative with the code already filled in
+# (POCKET_ID_URL/login/alternative/code?code=...) and submits it on a click.
 #
 # Env: POCKET_ID_URL, STATIC_API_KEY (required), USERNAME (default
 # quantum-test), TTL (default 30m), REDIRECT (optional raw redirect target of
 # the sign-in page, e.g. /interaction?interaction=<id> from the browser
-# address bar; URL-encoded here).
-# stdout: the code only, so the script is scriptable. stderr: hints.
+# address bar; must stay on the Pocket ID origin, URL-encoded here),
+# PRINT_LINK=1 (stdout carries the full sign-in link instead of the bare code).
+# stdout: the code only (or the full link with PRINT_LINK=1), so the script is
+# scriptable. stderr: hints, including the ready-to-open sign-in link.
 set -euo pipefail
 P=${POCKET_ID_URL:?POCKET_ID_URL not set}
 KEY=${STATIC_API_KEY:?STATIC_API_KEY not set}
@@ -30,10 +33,17 @@ USERID=$(api GET "/admin/users?search=$USERNAME" | jq -r --arg n "$USERNAME" \
 CODE=$(api POST "/admin/users/$USERID/one-time-access-token" "{\"ttl\":\"$TTL\"}" | jq -r .token)
 [ -n "$CODE" ] && [ "$CODE" != null ] || { echo "login-code: minting failed for $USERNAME" >&2; exit 1; }
 
-echo "login-code: code for $USERNAME (ttl $TTL, single-use): $CODE" >&2
-echo "login-code: enter it at $P/login/alternative/code" >&2
+# The sign-in page takes the code prefilled from the link (?code=) and submits
+# it only on a click, so a scanner opening the link cannot burn the code.
+LINK="$P/login/alternative/code?code=$(jq -rn --arg c "$CODE" '$c | @uri')"
 if [ -n "$REDIRECT" ]; then
-  enc=$(jq -rn --arg r "$REDIRECT" '$r | @uri')
-  echo "login-code: full link: $P/login/alternative/code?redirect=$enc" >&2
+  LINK="$LINK&redirect=$(jq -rn --arg r "$REDIRECT" '$r | @uri')"
 fi
-printf '%s\n' "$CODE"
+
+echo "login-code: code for $USERNAME (ttl $TTL, single-use): $CODE" >&2
+echo "login-code: sign-in link (code prefilled, click to submit): $LINK" >&2
+if [ "${PRINT_LINK:-}" = 1 ]; then
+  printf '%s\n' "$LINK"
+else
+  printf '%s\n' "$CODE"
+fi
