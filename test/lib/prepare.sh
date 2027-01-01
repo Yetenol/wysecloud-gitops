@@ -1,38 +1,39 @@
 #!/bin/bash
 # shellcheck shell=bash
-# Runs in the driver image (repo at /pwd ro, state dir at /tmp/test rw):
-# builds the test-mode copies of the repo config. Only URLs, the port and
-# secret file paths are rewritten; every other field comes from the repo
-# verbatim, so a config bug in the repo fails the test.
+# Runs in the driver image (repo at /pwd ro, state dir at /tmp/test rw): builds
+# the test-mode copy of etc/pocket-id/ that fixture.sh applies with the repo's
+# own wysecloud-pocket-id-apply. All rewrites are derived from the repo's own
+# declarations via test/lib/routemap.sh:
+#   - client URLs (launchURL, callbackURLs): public https hosts -> the
+#     service's test address http://localhost:<port> (traefik route map plus
+#     test/hints). Every other field — pkceEnabled, allowedGroups, scopes,
+#     adminGroup — stays verbatim, so a config bug in the repo fails the test.
+#   - secret file paths -> the production-mirroring layout under the state
+#     dir (mnt/@pocket-id/secrets/clients/<id>.env), so quadlet-up.sh finds
+#     them by prefix remap alone.
+#   - logo URLs dropped (cosmetic; Pocket ID downloads them at apply time,
+#     and some networks cannot reach the icon CDN).
 set -euo pipefail
 T=/tmp/test
-mkdir -p "$T/secrets/clients"
+export REPO=/pwd   # used by the sourced routemap.sh
+# shellcheck source=/dev/null
+source /pwd/test/lib/routemap.sh
 
-cp -R /pwd/etc/pocket-id "$T/pocket-id-conf"
+CONF=$T/pocket-id-conf
+rm -rf "$CONF"
+cp -R /pwd/etc/pocket-id "$CONF"
+mkdir -p "$T/mnt/@pocket-id/secrets/clients"
 
-# Client JSONs: secrets are written to the temp dir instead of the production
-# path, and the logo URLs are dropped — Pocket ID downloads them when the
-# client is applied and they are cosmetic (auth tests do not need them; some
-# networks cannot reach the icon CDN). The client under test (backups)
-# additionally gets the test URLs. Every other field stays verbatim.
-for f in "$T"/pocket-id-conf/clients/*.json; do
-  jq --arg dir "$T/secrets/clients" '
-    del(.logoUrl, .darkLogoUrl)
-    | if .secret then .secret.file = ($dir + "/" + .id + ".env") else . end
-  ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+# shellcheck disable=SC2016 # the jq filter is single-quoted on purpose; ($dir is jq, not shell
+filter='del(.logoUrl, .darkLogoUrl)
+  | if .secret then .secret.file = ($dir + "/" + .id + ".env") else . end'
+for h in "${!ROUTE_CONTAINER[@]}"; do
+  p=$(test_port_of "${ROUTE_CONTAINER[$h]}") || continue
+  filter+=" | if .launchURL then .launchURL |= gsub(\"https://$h\"; \"http://localhost:$p\") else . end"
+  filter+=" | if .callbackURLs then .callbackURLs |= map(gsub(\"https://$h\"; \"http://localhost:$p\")) else . end"
 done
-jq '
-  .callbackURLs = ["http://localhost:8080/api/auth/oidc/callback"]
-  | .launchURL = "http://localhost:8080"
-' "$T/pocket-id-conf/clients/backups.json" > "$T/pocket-id-conf/clients/backups.json.tmp" \
-  && mv "$T/pocket-id-conf/clients/backups.json.tmp" "$T/pocket-id-conf/clients/backups.json"
 
-# Quantum config: test port and issuer. Scopes, adminGroup, the read-only
-# source and the indexing rules stay verbatim.
-sed -e 's|^  port: 80$|  port: 8080|' \
-    -e 's|^      issuerUrl: .*|      issuerUrl: http://localhost:1411|' \
-    /pwd/etc/filebrowser/config.yaml > "$T/filebrowser-config.yaml"
-# Fail loudly if the repo config ever changes shape, instead of silently
-# testing the wrong thing.
-grep -q '^  port: 8080$' "$T/filebrowser-config.yaml"
-grep -q '^      issuerUrl: http://localhost:1411$' "$T/filebrowser-config.yaml"
+for f in "$CONF"/clients/*.json; do
+  jq --arg dir "$T/mnt/@pocket-id/secrets/clients" "$filter" "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+done
+echo "prepare: $CONF ready ($(find "$CONF/clients" -name '*.json' | wc -l) clients)" >&2

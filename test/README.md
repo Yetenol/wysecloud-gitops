@@ -23,16 +23,46 @@ but podman.
 - `check/*.bats` — the static checks: butane transpile + ignition-validate
   (no files written), quadlet dry-run, nftables check, shellcheck. Every tool
   runs in a container.
-- `lib/fixture.sh up|down` — starts/stops the fixture: a real Pocket ID and
-  the real service container(s), wired with the repo's files. State lives in
-  `${TMPDIR:-/tmp}/wysecloud-gitops-test` (addresses, test API key).
-- `lib/prepare.sh` — builds the *test-mode* copies of the repo config
-  (runs in the driver image).
+- `lib/fixture.sh up|down` — the shared fixture: a real Pocket ID with
+  `etc/pocket-id/` applied by the repo's own `wysecloud-pocket-id-apply` and
+  test users seeded through the admin API. No service containers — those are
+  started per test file (below). State lives in
+  `${TMPDIR:-/tmp}/wysecloud-gitops-test` (addresses, test API key, the list
+  of started containers).
+- `lib/quadlet-up.sh <name>` — the general service fixture: starts the stack
+  declared by `etc/containers/systemd/<name>.container` against the running
+  fixture, with test-mode rewrites derived from the repo's own declarations
+  (see Design). Registers the containers and `<NAME>_URL` in the state dir.
+- `lib/run.sh <name>` — the single interactive command (`dotnet run` style):
+  ensures the fixture is up, starts the stack, prints its URL and a fresh
+  single-use login code for browser sign-in (`--no-code` suppresses it; mint
+  more with `lib/login-code.sh`), opens the URL in the default browser
+  (`RUN_NO_OPEN=1` to skip, `$BROWSER` to override) and streams the service
+  logs in the foreground; Ctrl-C stops the stack, and the fixture too if the
+  command started it (a fixture that was already running is left running).
+- `lib/routemap.sh` — sourced module: the map from public URLs to containers
+  and their test host ports, derived from `etc/traefik/dynamic/*.yml`, the
+  quadlets' `ContainerName`s and `hints/`.
+- `lib/prepare.sh` — builds the test-mode copy of `etc/pocket-id/` (runs in
+  the driver image): client URLs rewritten via the route map, secret paths to
+  the production-mirroring state layout, logo URLs dropped.
+- `lib/setup-snippet.sh` — runs a service's real setup snippet
+  (`usr/local/lib/wysecloud/setup/<svc>`) with test helpers (mkdir instead of
+  btrfs), in the driver image: secret-generation logic and variable names
+  come from the repo verbatim.
 - `lib/seed.sh` — creates the test users through Pocket ID's admin API.
+- `lib/login-code.sh` — mints a one-time login code for browser sign-in
+  (host wrapper; the minting runs in the driver image via
+  `lib/login-code-mint.sh`). Prints the code on stdout, the sign-in page URL
+  and an optional full link (with a `redirect` argument) on stderr.
 - `lib/flow-*.sh` — the sign-in flows, run in the driver image.
 - `lib/annotate.sh` — turns bats' TAP output into PR annotations in CI
   (stdout workflow commands, no token scopes).
-- `auth/*.bats` — the tests; `setup_file` brings the fixture up once per file.
+- `hints/<name>.env` — per-service test hints: only what the repo's
+  conventions cannot express (a deviating test port, an emulated dependency,
+  a manual condition file). Optional — miniflux needs none.
+- `auth/*.bats` — the tests; `setup_file` brings the fixture up and starts
+  the service stack with `quadlet-up.sh`, once per file.
 - `Containerfile.driver` — alpine + bash/curl/jq/openssl.
 
 ## Design
@@ -43,25 +73,47 @@ but podman.
   `APP_URL=http://localhost:1411` — `localhost` is a valid WebAuthn RPID, an
   IP address is not — and otherwise mirrors the production env of
   `etc/containers/systemd/pocket-id.container`.
-- **Test mode rewrites only what must differ**: URLs, the port, secret file
-  paths, and the cosmetic logo URLs (Pocket ID downloads them at apply time).
+- **Services start from their quadlets, not from test code.**
+  `quadlet-up.sh` translates `Image`, `Environment`, `EnvironmentFile`,
+  `Volume`, `User`, `PodmanArgs`, `Exec` and `HealthCmd` into `podman run`
+  args, resolves `[Unit]` dependencies (`wysecloud-setup@<svc>` runs the real
+  setup snippet; `<x>.service` with a quadlet starts recursively), and
+  rewrites only what must differ in test mode:
+  - public `https://<host>.yetenol.de` URLs → `http://localhost:<port>`,
+    with the port derived from the traefik route map plus `hints/`;
+  - container hostnames in URL position → `localhost` (e.g. the
+    `DATABASE_URL` a setup snippet generates for `miniflux_postgres`);
+  - `/var/mnt/data` → the state dir (volume sources, `EnvironmentFile`
+    locations); repo config files mounted from `/etc` → rewritten copies in
+    the state dir;
+  - the listen port, only when `hints/` says the test port must differ from
+    production (`TEST_LISTEN_CONFIG`/`TEST_LISTEN_KEY`).
   Every other field — `pkceEnabled`, `allowedGroups`, scopes, `adminGroup`,
-  read-only sources — comes from the repo **verbatim**, so a config bug in the
-  repo fails the test. `prepare.sh` fails loudly if the repo config changes
-  shape.
+  read-only sources — comes from the repo **verbatim**, so a config bug in
+  the repo fails the test. `prepare.sh` fails loudly if the repo config
+  changes shape.
 - **The production tooling is what's tested**: `usr/local/bin/wysecloud-pocket-id-apply`
-  runs unmodified against the test Pocket ID and applies `etc/pocket-id/`.
+  runs unmodified against the test Pocket ID and applies `etc/pocket-id/`;
+  the setup snippets run with only their filesystem primitives swapped.
 - **Pocket ID is passkey-only**; the admin-minted one-time login code (the
   same "Login code" action the admin UI offers) is the scriptable sign-in
-  seam. Codes are single-use, so every flow run mints a fresh one through the
-  admin API.
+  seam. Codes are single-use, so every flow run mints a fresh one through
+  the admin API.
 - The flow follows redirects the way a browser does, including Pocket ID's
   consent interaction (`/api/oidc/interactions/:id/complete`).
+- **One stack at a time**: containers bind their ports on the host network,
+  so a test file's stack must not overlap another's. Each `auth/*.bats` file
+  runs its own fixture lifecycle (`setup_file`/`teardown_file`), and bats
+  runs files sequentially.
 
 ## What the Quantum tests cover
 
-`auth/quantum-login.bats` drives the full OIDC authorization-code flow
-against a real Filebrowser Quantum with `etc/filebrowser/config.yaml` and
+`auth/quantum-login.bats` starts the stack with
+`quadlet-up.sh filebrowser` — from `filebrowser.container` plus
+`hints/filebrowser.env` (test port 8080 instead of the config file's 80,
+restic-mount emulated, the manual `backups.env` condition satisfied) — and
+drives the full OIDC authorization-code flow against the real Filebrowser
+Quantum with `etc/filebrowser/config.yaml` and
 `etc/pocket-id/clients/backups.json`:
 
 1. sign-in completes: login initiation → authorize → login code → consent →
@@ -75,12 +127,34 @@ This is the bug class from PRs #17, #18, #34, #35 and #38 — e.g. setting
 `"pkceEnabled": true` in `backups.json` makes test 1 fail with Pocket ID's
 "client requires PKCE, but the code_challenge parameter is missing".
 
+## What the Miniflux tests cover
+
+`auth/miniflux-login.bats` starts the stack with `quadlet-up.sh miniflux` —
+**no hints file at all**: production ports are kept (8080, 5432), the OIDC
+URLs come from the route map, the `miniflux-postgres` dependency starts
+recursively from its own quadlet, and the `DATABASE_URL` the setup snippet
+generates for `miniflux_postgres` is rewritten to `localhost`. The flow
+drives the authorization-code flow **with PKCE** (`pkceEnabled: true` in
+`miniflux.json`): login initiation → authorize with an S256 challenge →
+login code → consent → callback → authenticated session.
+
 ## Adding a test for a new app
 
-1. Extend `lib/fixture.sh up` to start the app container with its repo config
-   (test-mode copy from `lib/prepare.sh` if URLs must differ).
-2. Add the app's client to the seed users/groups as needed.
-3. Write `lib/flow-<app>.sh` (runs in the driver image) and `auth/<app>.bats`.
+1. Start the stack by hand to see what it needs — `bash test/lib/run.sh <name>`
+   (Ctrl-C stops it), or the granular pieces:
+   `bash test/lib/fixture.sh up && bash test/lib/quadlet-up.sh <name>` (then
+   `bash test/lib/fixture.sh down`; all invoked through `bash` — the scripts
+   are not tracked executable). Add `hints/<name>.env` only if the test port
+   must differ from production, a dependency must be emulated (e.g. needs
+   `/dev/fuse`), or a manual `ConditionPathExists` file must be satisfied —
+   see `hints/filebrowser.env` for the recognized keys. Env-var-based listen
+   port remap is not supported yet; keep the production port in that case.
+2. Write `lib/flow-<app>.sh` (runs in the driver image; copy the structure
+   of `flow-quantum-login.sh`) and `auth/<app>.bats` (copy
+   `auth/miniflux-login.bats`: fixture up, `quadlet-up.sh <name>`, flow).
 
-Ports 1411 (Pocket ID) and 8080 (Quantum) are bound on the host network while
-the fixture is up; `fixture.sh down` removes containers, volumes and state.
+Ports are bound on the host network while a stack is up: 1411 (Pocket ID)
+plus each stack container's test port (from the route map or `hints/`).
+`fixture.sh down` stops every registered container and removes volumes and
+state — including files containers wrote with their own uids (via
+`podman unshare`).
