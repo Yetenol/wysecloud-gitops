@@ -15,6 +15,9 @@
 # Expects REPO (default: the repo root, self-located) and optionally STATE,
 # HINTS_DIR, WYSE_TEST_ID. Provides:
 #   test_port_of <container>   — test host port; fails if undeterminable
+#   resolve_quadlet <name>     — quadlet base name for a service name: the
+#                                 quadlet of that name, else the quadlet behind
+#                                 the traefik route file of that name
 #   rewrite_value <string>     — public URLs + container hostnames -> localhost
 #                                 (for env values and config file lines)
 #   rewrite_hostpath <string>  — public URLs + /var/mnt/data -> $STATE/mnt
@@ -38,6 +41,7 @@ PORT_OFFSET=${WYSE_TEST_PORT_OFFSET:-0}
 
 declare -A ROUTE_CONTAINER=()    # public host -> container name
 declare -A ROUTE_PORT=()         # public host -> production (container) port
+declare -A ROUTE_QUADLET=()      # route file base name -> quadlet base name
 declare -A CONTAINER_QUADLET=()  # container name -> quadlet file base name
 declare -A HINT_PORT=()          # container name -> test host port (hints)
 STACK_CONTAINERS=()
@@ -59,12 +63,15 @@ done
 
 # shellcheck disable=SC2016 # backticks are literal here: they are traefik's Host(`...`) syntax
 for f in "$REPO"/etc/traefik/dynamic/*.yml; do
-  host=$(grep -oE 'Host\(`[^`]+`\)' "$f" | head -1 | sed 's/Host(`//; s/`)//' || true)
   url=$(grep -oE 'url: http://[^ ]+' "$f" | head -1 | sed 's|url: http://||' || true)
-  [ -n "$host" ] && [ -n "$url" ] || continue
+  [ -n "$url" ] || continue
   cn=${url%%:*}
   # only containers this repo declares (hooks.yml, plutoscloud.yml point elsewhere)
   [ -n "${CONTAINER_QUADLET[$cn]:-}" ] || continue
+  # the route file name is the public service name (https://<name>.yetenol.de)
+  ROUTE_QUADLET[$(basename "$f" .yml)]=${CONTAINER_QUADLET[$cn]}
+  host=$(grep -oE 'Host\(`[^`]+`\)' "$f" | head -1 | sed 's/Host(`//; s/`)//' || true)
+  [ -n "$host" ] || continue
   ROUTE_CONTAINER[$host]=$cn
   ROUTE_PORT[$host]=${url##*:}
 done
@@ -79,6 +86,22 @@ test_port_of() { # <container name> — prints the test host port (incl. offset)
   fi
   [ -n "$p" ] || return 1
   printf '%s' "$((10#$p + 10#$PORT_OFFSET))"
+}
+
+# resolve_quadlet <name> — the quadlet base name a service name resolves to:
+# the quadlet of that name when it exists (miniflux), else the quadlet behind
+# the traefik route file of that name (immich -> immich-server, the quadlet
+# serving https://photos.yetenol.de via etc/traefik/dynamic/immich.yml).
+# Fails when neither exists.
+resolve_quadlet() {
+  local name=$1
+  if [ -f "$REPO/etc/containers/systemd/$name.container" ]; then
+    printf '%s' "$name"
+  elif [ -n "${ROUTE_QUADLET[$name]:-}" ]; then
+    printf '%s' "${ROUTE_QUADLET[$name]}"
+  else
+    return 1
+  fi
 }
 
 url_sed_args() { # sed args rewriting public https URLs to localhost test addresses
