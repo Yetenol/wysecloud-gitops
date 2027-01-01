@@ -138,6 +138,12 @@ up() {
   log "seeding test users"
   driver test/lib/seed.sh -e POCKET_ID_URL="$POCKET_ID_URL"
 
+  # A user with zero passkeys gets Pocket ID's "add a passkey" page on every
+  # /settings visit (where the login-code link lands); the skip does not
+  # survive a session end, so seed one throwaway passkey per fixture up.
+  log "seeding a throwaway passkey for the browser sign-in user"
+  driver test/lib/seed-passkey.sh -e POCKET_ID_URL="$POCKET_ID_URL"
+
   # service stacks register themselves here (test/lib/quadlet-up.sh); down
   # stops everything listed
   echo "$PID_NAME" > "$STATE_DIR/containers"

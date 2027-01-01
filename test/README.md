@@ -53,6 +53,11 @@ but podman.
   btrfs), in the driver image: secret-generation logic and variable names
   come from the repo verbatim.
 - `lib/seed.sh` — creates the test users through Pocket ID's admin API.
+- `lib/seed-passkey.sh` — registers a throwaway passkey for the browser
+  sign-in user through the WebAuthn ceremony, driven with curl/jq/openssl
+  (no browser): Pocket ID sends any signed-in user with zero passkeys to its
+  "add a passkey" page on every `/settings` visit, and the skip it offers is
+  deleted when the session ends, so the fixture seeds one passkey per up.
 - `lib/login-code.sh` — mints a one-time login code for browser sign-in
   (host wrapper; the minting runs in the driver image via
   `lib/login-code-mint.sh`). Prints the code on stdout (or the full sign-in
@@ -107,6 +112,11 @@ but podman.
   (`/login/alternative/code?code=...`, submitted on a click — Pocket ID
   refuses cross-origin `redirect` targets, so the app tab is reloaded after
   signing in); the scripted flows exchange the code directly through the API.
+  The fixture also seeds a throwaway passkey for the browser sign-in user
+  (`lib/seed-passkey.sh`): Pocket ID prompts users with zero passkeys to
+  enroll one on every `/settings` visit, and its skip is deleted when the
+  session ends, so without the seeded passkey the prompt would return after
+  every fixture restart.
 - The flow follows redirects the way a browser does, including Pocket ID's
   consent interaction (`/api/oidc/interactions/:id/complete`).
 - **`WYSE_TEST_ID` + `WYSE_TEST_PORT_OFFSET` isolate instances.** Exporting
