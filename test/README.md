@@ -43,7 +43,7 @@ but podman.
   command started it (a fixture that was already running is left running).
 - `lib/routemap.sh` — sourced module: the map from public URLs to containers
   and their test host ports, derived from `etc/traefik/dynamic/*.yml`, the
-  quadlets' `ContainerName`s and `hints/`.
+  quadlets' `ContainerName`s and `hints/`, shifted by `WYSE_TEST_PORT_OFFSET`.
 - `lib/prepare.sh` — builds the test-mode copy of `etc/pocket-id/` (runs in
   the driver image): client URLs rewritten via the route map, secret paths to
   the production-mirroring state layout, logo URLs dropped.
@@ -60,8 +60,8 @@ but podman.
 - `lib/annotate.sh` — turns bats' TAP output into PR annotations in CI
   (stdout workflow commands, no token scopes).
 - `hints/<name>.env` — per-service test hints: only what the repo's
-  conventions cannot express (a deviating test port, an emulated dependency,
-  a manual condition file). Optional — miniflux needs none.
+  conventions cannot express (a deviating test port, a listen port remap for
+  `WYSE_TEST_PORT_OFFSET`, an emulated dependency, a manual condition file).
 - `auth/*.bats` — the tests; `setup_file` brings the fixture up and starts
   the service stack with `quadlet-up.sh`, once per file.
 - `Containerfile.driver` — alpine + bash/curl/jq/openssl.
@@ -87,8 +87,10 @@ but podman.
   - `/var/mnt/data` → the state dir (volume sources, `EnvironmentFile`
     locations); repo config files mounted from `/etc` → rewritten copies in
     the state dir;
-  - the listen port, only when `hints/` says the test port must differ from
-    production (`TEST_LISTEN_CONFIG`/`TEST_LISTEN_KEY`).
+  - the listen port, when `hints/` says the test port must differ from
+    production or `WYSE_TEST_PORT_OFFSET` shifts it
+    (`TEST_LISTEN_CONFIG`/`TEST_LISTEN_KEY` for config files, `TEST_LISTEN_ENV`
+    for env vars, `TEST_LISTEN_ARGS` for image CMD args).
   Every other field — `pkceEnabled`, `allowedGroups`, scopes, `adminGroup`,
   read-only sources — comes from the repo **verbatim**, so a config bug in
   the repo fails the test. `prepare.sh` fails loudly if the repo config
@@ -102,18 +104,26 @@ but podman.
   the admin API.
 - The flow follows redirects the way a browser does, including Pocket ID's
   consent interaction (`/api/oidc/interactions/:id/complete`).
-- **`WYSE_TEST_ID` isolates instances, not ports.** Exporting
+- **`WYSE_TEST_ID` + `WYSE_TEST_PORT_OFFSET` isolate instances.** Exporting
   `WYSE_TEST_ID=<name>` (lowercase letters/digits/dashes, e.g. the git
   worktree name) before `bats -r test/` or `run.sh` suffixes the state dir,
   container names, the Pocket ID data volume and the driver image tag, so two
   worktrees on one host no longer share state or stop each other's
-  containers. Host ports are still shared (below), so stacks still run one at
-  a time; `STATE` overrides the state dir outright.
-- **One stack at a time**: containers bind their ports on the host network,
-  so a test file's stack must not overlap another's — `WYSE_TEST_ID` does not
-  change this, it isolates names and state only. Each `auth/*.bats` file
-  runs its own fixture lifecycle (`setup_file`/`teardown_file`), and bats
-  runs files sequentially.
+  containers. `WYSE_TEST_PORT_OFFSET=<n>` (non-negative integer) shifts every
+  test host port — Pocket ID binds 1411+<n> via its `PORT` env (and its v3.6
+  cluster peer UDP port 1414+<n> via `CLUSTER_PORT`), stack ports
+  shift in the route map, and each app's listen port is remapped to match
+  through `hints/` (`TEST_LISTEN_ENV` / `TEST_LISTEN_CONFIG` /
+  `TEST_LISTEN_ARGS`; a port-binding container without a listen-remap hint
+  dies loudly under an offset). Two worktrees can then run stacks
+  simultaneously, e.g. `WYSE_TEST_ID=falcon WYSE_TEST_PORT_OFFSET=10000 bats
+  -r test/`. `STATE` overrides the state dir outright.
+- **One stack at a time per instance**: containers bind their ports on the
+  host network, so within one instance (one `WYSE_TEST_ID`) a test file's
+  stack must not overlap another's — separate instances stay clear of each
+  other through `WYSE_TEST_PORT_OFFSET`. Each `auth/*.bats` file runs its own
+  fixture lifecycle (`setup_file`/`teardown_file`), and bats runs files
+  sequentially.
 
 ## What the Quantum tests cover
 
@@ -139,10 +149,14 @@ This is the bug class from PRs #17, #18, #34, #35 and #38 — e.g. setting
 ## What the Miniflux tests cover
 
 `auth/miniflux-login.bats` starts the stack with `quadlet-up.sh miniflux` —
-**no hints file at all**: production ports are kept (8080, 5432), the OIDC
-URLs come from the route map, the `miniflux-postgres` dependency starts
-recursively from its own quadlet, and the `DATABASE_URL` the setup snippet
-generates for `miniflux_postgres` is rewritten to `localhost`. The flow
+at offset 0 the hints stay inactive and production ports are kept (8080,
+5432); `hints/miniflux.env` and `hints/miniflux-postgres.env` only activate
+under `WYSE_TEST_PORT_OFFSET` (listen remap via `LISTEN_ADDR`, `PGPORT` and
+postgres CMD args). The OIDC URLs come from the route map, the
+`miniflux-postgres` dependency starts recursively from its own quadlet, and
+the `DATABASE_URL` the setup snippet generates for `miniflux_postgres` is
+rewritten to `localhost` (with the shifted port made explicit under an
+offset). The flow
 drives the authorization-code flow **with PKCE** (`pkceEnabled: true` in
 `miniflux.json`): login initiation → authorize with an S256 challenge →
 login code → consent → callback → authenticated session.
@@ -156,14 +170,17 @@ login code → consent → callback → authenticated session.
    are not tracked executable). Add `hints/<name>.env` only if the test port
    must differ from production, a dependency must be emulated (e.g. needs
    `/dev/fuse`), or a manual `ConditionPathExists` file must be satisfied —
-   see `hints/filebrowser.env` for the recognized keys. Env-var-based listen
-   port remap is not supported yet; keep the production port in that case.
+   see `hints/filebrowser.env` for the recognized keys. Under
+   `WYSE_TEST_PORT_OFFSET` every port-binding container needs a listen remap
+   hint (`TEST_LISTEN_ENV` / `TEST_LISTEN_CONFIG` / `TEST_LISTEN_ARGS`) or the
+   run dies loudly; at offset 0 production ports are kept.
 2. Write `lib/flow-<app>.sh` (runs in the driver image; copy the structure
    of `flow-quantum-login.sh`) and `auth/<app>.bats` (copy
    `auth/miniflux-login.bats`: fixture up, `quadlet-up.sh <name>`, flow).
 
 Ports are bound on the host network while a stack is up: 1411 (Pocket ID)
-plus each stack container's test port (from the route map or `hints/`).
+plus each stack container's test port (from the route map or `hints/`), all
+shifted by `WYSE_TEST_PORT_OFFSET` when set.
 `fixture.sh down` stops every registered container and removes volumes and
 state — including files containers wrote with their own uids (via
 `podman unshare`).

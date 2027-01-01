@@ -18,8 +18,9 @@
 #
 # WYSE_TEST_ID (optional, lowercase letters/digits/dashes, e.g. the git
 # worktree name) isolates this run's state dir, container names and driver
-# image from another instance on the same host; host ports are still shared
-# (one stack at a time, see test/README.md).
+# image from another instance on the same host; WYSE_TEST_PORT_OFFSET
+# (non-negative integer) shifts the host ports so instances can run
+# simultaneously (listen remap via test/hints/, see test/README.md).
 #
 # The granular pieces remain for the test suite, which needs the fixture up
 # across several tests per file: test/lib/fixture.sh up|down and
@@ -41,6 +42,9 @@ die() { log "$*"; exit 1; }
 case ${WYSE_TEST_ID:-} in
   '') ;;
   *[!a-z0-9-]*) die "WYSE_TEST_ID must be lowercase letters, digits and dashes (got: $WYSE_TEST_ID)";;
+esac
+case ${WYSE_TEST_PORT_OFFSET:-0} in
+  *[!0-9]*) die "WYSE_TEST_PORT_OFFSET must be a non-negative integer (got: ${WYSE_TEST_PORT_OFFSET:-})";;
 esac
 
 NO_CODE=0
