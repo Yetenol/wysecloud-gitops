@@ -26,10 +26,10 @@ Home server `wysecloud`: Fedora CoreOS running Podman quadlets, deployed by merg
 bats -r test/
 ```
 
-**Run a service locally**: try a quadlet's configuration against a local Pocket ID — in a browser or with the scripted sign-in flows. One command ensures the identity fixture, starts the stack from its quadlet (rewriting only what must differ in test mode — URLs, ports, secret paths), prints its localhost address, opens it in the default browser (`RUN_NO_OPEN=1` to skip) and streams the service logs; Ctrl-C stops the stack, and the fixture too if the command started it:
+**Run a service locally**: try a quadlet's configuration against a local Pocket ID — in a browser or with the scripted sign-in flows. One command ensures the identity fixture, starts the stack from its quadlet (rewriting only what must differ in test mode — URLs, ports, secret paths), prints its localhost address, opens it in the default browser (`RUN_NO_OPEN=1` to skip) and prints a hint for tailing the service logs; Ctrl-C stops the stack, and the fixture too if the command started it:
 
 ```sh
-bash test/lib/run.sh filebrowser    # opens http://localhost:8080 + prints a login code, streams logs, Ctrl-C to stop
+bash test/lib/run.sh filebrowser    # opens http://localhost:8080 + prints a login code and a log-tailing hint, Ctrl-C to stop
 bash test/lib/run.sh opencloud      # OpenCloud on http://localhost:9200 (first start runs `opencloud init`)
 bash test/lib/run.sh immich         # the whole stack (server, postgres, valkey, machine learning) at http://localhost:2283
 ```

@@ -42,9 +42,9 @@ but podman.
   the stack, prints its URL and a fresh single-use login code for browser
   sign-in (`--no-code` suppresses it; mint more with `lib/login-code.sh`),
   opens the URL in the default browser (`RUN_NO_OPEN=1` to skip, `$BROWSER`
-  to override) and streams the service logs in the foreground; Ctrl-C stops
-  the stack, and the fixture too if the command started it (a fixture that
-  was already running is left running).
+  to override) and prints a `podman logs -f` hint for tailing the service
+  logs; Ctrl-C stops the stack, and the fixture too if the command started
+  it (a fixture that was already running is left running).
 - `lib/routemap.sh` — sourced module: the map from public URLs to containers
   and their test host ports, derived from `etc/traefik/dynamic/*.yml`, the
   quadlets' `ContainerName`s and `hints/`, shifted by `WYSE_TEST_PORT_OFFSET`.

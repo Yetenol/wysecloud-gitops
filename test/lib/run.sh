@@ -7,7 +7,7 @@
 #   3. prints the stack's localhost URL and a fresh single-use login code for
 #      browser sign-in (unless --no-code; the fixture is ephemeral, so every
 #      run needs a new one), hands the URL to the default browser (unless
-#      RUN_NO_OPEN=1) and streams the service's logs in the foreground,
+#      RUN_NO_OPEN=1) and prints a hint command for tailing the service's logs,
 #   4. on Ctrl-C (or when the service container exits) stops the stack — and
 #      the fixture too, if this command started it. A fixture that was already
 #      running is left running; only this run's containers are stopped.
@@ -69,8 +69,8 @@ if [ "$RESOLVED" != "$NAME" ]; then
 fi
 QUADLET=$REPO/etc/containers/systemd/$NAME.container
 
-# Hand a URL to the desktop's default browser, detached so it never blocks the
-# log stream. Honors $BROWSER (a single command); returns 1 when no opener
+# Hand a URL to the desktop's default browser, detached so it never blocks.
+# Honors $BROWSER (a single command); returns 1 when no opener
 # exists (headless box), leaving the URL printed above as the fallback.
 open_url() {
   local -a opener
@@ -135,7 +135,7 @@ fi
 [ -f "$STATE/containers" ] && cp "$STATE/containers" "$BEFORE"
 bash "$REPO/test/lib/quadlet-up.sh" "$NAME"
 
-# --- 3. print the URL and login code, open the URL, stream the logs ------------
+# --- 3. print the URL and login code, open the URL, hint at the logs -----------
 CNAME=$PREFIX$(sed -n 's/^ContainerName=//p' "$QUADLET" | head -1)
 CNAME=${CNAME:-$PREFIX$NAME}
 URL=$(sed -n "s/^${VAR}=//p" "$STATE/state.env")
@@ -154,7 +154,8 @@ if [ "$NO_CODE" = 0 ]; then
     log "could not mint a login code — run: bash test/lib/login-code.sh"
   fi
 fi
-echo "  Ctrl-C to stop (service logs below)"
+echo "  tail the logs with: podman logs -f $CNAME"
+echo "  Ctrl-C to stop"
 echo
 if [ -z "${RUN_NO_OPEN:-}" ]; then
   if open_url "$URL"; then
@@ -163,5 +164,5 @@ if [ -z "${RUN_NO_OPEN:-}" ]; then
     log "no browser opener found — open $URL by hand"
   fi
 fi
-podman logs -f "$CNAME"
+podman wait "$CNAME" >/dev/null
 log "service container stopped"
