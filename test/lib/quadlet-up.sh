@@ -20,8 +20,13 @@
 #     — setup-snippet.sh records it (the driver image has no podman) and this
 #     script replays it on the host right after the snippet finishes;
 #     <x>.service with a quadlet starts recursively (this script re-execs
-#     itself); anything else must be emulated via hints; non-service units
-#     (network-online.target) are ignored — there is no systemd in test mode
+#     itself); an apply oneshot (usr/local/bin/<x> exists, e.g.
+#     wysecloud-jellyfin-apply) is deferred and runs after this stack is
+#     healthy — through test/lib/apply-<name>.sh when present (it invokes the
+#     repo script with the test-mode paths and URLs), else the repo script
+#     bare in the driver; anything else must be emulated via hints;
+#     non-service units (network-online.target) are ignored — there is no
+#     systemd in test mode
 #   - public https URLs -> http://localhost:<test port> (traefik route map)
 #   - container hostnames in URL position -> localhost (e.g. the
 #     DATABASE_URL a setup snippet generates for miniflux_postgres)
@@ -39,7 +44,13 @@
 # placeholder), TEST_SKIP_DEPS (emulate a dependency: setup snippet, no
 # container), TEST_SATISFY_CONDITIONS. See test/hints/filebrowser.env for the
 # format. Under WYSE_TEST_PORT_OFFSET a container whose shifted port differs
-# from the port it binds by default needs a listen remap hint or the run dies
+# from the port it binds by default needs a listen remap hint, or
+# test/lib/prestart-<name>.sh — a host-side hook run before every start (once
+# the volume sources exist) with STATE/NAME/PROD_PORT/FINAL_PORT/REMAP in its
+# environment; REMAP=1 when no hint applies and the hook owns the remap (e.g.
+# jellyfin seeds network.xml in its config volume, its port ignoring env vars
+# and CMD args), and the hook may also run preflight checks (jellyfin refuses
+# to start with under 2GiB free in its config volume) — or the run dies
 # loudly.
 #
 # The stack registers itself in the state dir: $STATE/containers (fixture.sh
@@ -103,10 +114,12 @@ driver() { # driver <repo-script> [args...] — run a repo script in the driver 
   # that starts a container itself defers the run to the host (recorded by
   # test/lib/setup-snippet.sh — the driver image has no podman), and the
   # recorded paths must resolve on the host. DATA/STATE tell the snippet where
-  # its /var/mnt/data and the state dir are.
+  # its /var/mnt/data and the state dir are; WYSE_TEST_PORT_OFFSET lets
+  # scripts inside the driver derive shifted ports (routemap).
   podman run --rm --network host \
     -v "$REPO":/pwd:ro,z -v "$STATE":"$STATE":z \
     -e DATA="$STATE/mnt" -e STATE="$STATE" \
+    -e WYSE_TEST_PORT_OFFSET="${WYSE_TEST_PORT_OFFSET:-0}" \
     "$DRIVER_IMAGE" bash "/pwd/$1" "${@:2}"
 }
 
@@ -135,7 +148,7 @@ run_setup() { # <svc> — the real setup snippet with test helpers, in the drive
 
 # --- parse the quadlet --------------------------------------------------------
 declare -A C=()
-declare -a ENV=() ENVFILE=() VOL=() REQUIRES=() AFTER=() WANTS=() CONDS=()
+declare -a ENV=() ENVFILE=() VOL=() REQUIRES=() AFTER=() WANTS=() CONDS=() APPLY_DEPS=()
 section=""
 while IFS= read -r line || [ -n "$line" ]; do
   line=${line%$'\r'}
@@ -193,8 +206,13 @@ start_dep() { # <unit name without .service>
             log "starting dep $dep"
             bash "$0" "$dep";;
         esac
+      elif [ -f "$REPO/usr/local/bin/$dep" ]; then
+        # apply oneshot (e.g. wysecloud-jellyfin-apply): no container of its
+        # own — it runs against this stack once the stack is healthy
+        APPLY_DEPS+=("$dep")
+        log "dep $dep: apply oneshot, deferred until the stack is healthy"
       else
-        die "dep $dep: no quadlet $dep.container and not in TEST_SKIP_DEPS"
+        die "dep $dep: no quadlet $dep.container, no repo script usr/local/bin/$dep and not in TEST_SKIP_DEPS"
       fi;;
   esac
 }
@@ -253,10 +271,23 @@ test_pre=$TEST_PORT
 final_port=""
 if [ -n "$test_pre" ]; then final_port=$((10#$test_pre + 10#$PORT_OFFSET)); fi
 remap=0
+prestart=""
+prestart_remap=0
+if [ -f "$REPO/test/lib/prestart-$NAME.sh" ]; then
+  prestart=$REPO/test/lib/prestart-$NAME.sh
+fi
 if [ -n "$final_port" ] && [ "$final_port" != "$prod_port" ]; then
   remap=1
   if [ -z "$TEST_LISTEN_CONFIG" ] && [ -z "$TEST_LISTEN_ENV" ] && [ -z "$TEST_LISTEN_ARGS" ]; then
-    die "test port $final_port differs from the port $CONTAINER_NAME binds by default ($prod_port) but no listen remap hint (TEST_LISTEN_CONFIG/TEST_LISTEN_ENV/TEST_LISTEN_ARGS) — see test/hints/"
+    # no listen hint: the prestart hook may perform the remap itself (e.g.
+    # jellyfin seeds network.xml in its config volume — its listen port
+    # ignores env vars and CMD args)
+    if [ -n "$prestart" ]; then
+      prestart_remap=1
+      log "listen remap via test/lib/prestart-$NAME.sh (port $prod_port -> $final_port)"
+    else
+      die "test port $final_port differs from the port $CONTAINER_NAME binds by default ($prod_port) but no listen remap hint (TEST_LISTEN_CONFIG/TEST_LISTEN_ENV/TEST_LISTEN_ARGS) or test/lib/prestart-$NAME.sh — see test/hints/"
+    fi
   fi
 fi
 
@@ -320,6 +351,12 @@ if [ "$remap" = 1 ] && [ -n "$TEST_LISTEN_ARGS" ]; then
   log "listen args: ${TEST_LISTEN_ARGS//%PORT%/$final_port}"
 fi
 
+if [ -n "$prestart" ]; then
+  # host-side hook, run before every start once the volume sources above
+  # exist; REMAP=1 when no TEST_LISTEN_* hint applies and the hook owns the
+  # listen remap (it may also do preflight checks, e.g. jellyfin's disk space)
+  NAME=$NAME STATE=$STATE PROD_PORT=$prod_port FINAL_PORT=$final_port REMAP=$prestart_remap bash "$prestart"
+fi
 podman rm -f "$CNAME" >/dev/null 2>&1 || true
 podman "${run_args[@]}" >/dev/null
 log "started $CNAME (${C[Image]})"
@@ -349,8 +386,29 @@ if [ -n "${C[HealthCmd]:-}" ]; then
   healthy=""
   for _ in $(seq 60); do
     if podman exec "$CNAME" "${_hc[@]}" >/dev/null 2>&1; then healthy=1; break; fi
+    # fail fast when the container died, instead of spinning out the whole
+    # wait in silence (e.g. jellyfin refusing to start for lack of disk space)
+    if [ "$(podman inspect --format '{{.State.Running}}' "$CNAME" 2>/dev/null)" != "true" ]; then
+      podman logs "$CNAME" >&2 || true
+      die "$CNAME exited before becoming healthy (logs above)"
+    fi
     sleep 1
   done
   if [ -z "$healthy" ]; then podman logs "$CNAME" >&2 || true; die "$CNAME did not become healthy"; fi
   log "healthy"
+fi
+
+# --- apply oneshots (deferred deps) ------------------------------------------------
+if [ -n "${APPLY_DEPS[*]:-}" ]; then
+  if [ -f "$REPO/test/lib/apply-$NAME.sh" ]; then
+    # the per-service hook invokes the repo's apply script(s) with the
+    # test-mode paths and URLs
+    log "running test/lib/apply-$NAME.sh (for deps: ${APPLY_DEPS[*]})"
+    driver "test/lib/apply-$NAME.sh"
+  else
+    for dep in "${APPLY_DEPS[@]}"; do
+      log "running apply oneshot usr/local/bin/$dep"
+      driver "usr/local/bin/$dep"
+    done
+  fi
 fi

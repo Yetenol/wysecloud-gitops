@@ -78,6 +78,7 @@ open_url() {
 
 FIXTURE_STARTED=0
 VAR=$(printf '%s' "$NAME" | tr 'a-z-' 'A-Z_')_URL
+mkdir -p "${TMPDIR:-/tmp}"   # mktemp below fails if TMPDIR does not exist yet
 BEFORE=$(mktemp)
 : > "$BEFORE"
 
