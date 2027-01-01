@@ -16,12 +16,17 @@
 #     host network, as in the rest of the fixture)
 #   - [Unit] Requires/After/Wants -> dependencies: wysecloud-setup@<svc> runs
 #     the real setup snippet with test helpers (test/lib/setup-snippet.sh);
+#     a snippet that starts a container itself (opencloud init) defers the run
+#     — setup-snippet.sh records it (the driver image has no podman) and this
+#     script replays it on the host right after the snippet finishes;
 #     <x>.service with a quadlet starts recursively (this script re-execs
 #     itself); an apply oneshot (usr/local/bin/<x> exists, e.g.
 #     wysecloud-jellyfin-apply) is deferred and runs after this stack is
 #     healthy — through test/lib/apply-<name>.sh when present (it invokes the
 #     repo script with the test-mode paths and URLs), else the repo script
-#     bare in the driver; anything else must be emulated via hints
+#     bare in the driver; anything else must be emulated via hints;
+#     non-service units (network-online.target) are ignored — there is no
+#     systemd in test mode
 #   - public https URLs -> http://localhost:<test port> (traefik route map)
 #   - container hostnames in URL position -> localhost (e.g. the
 #     DATABASE_URL a setup snippet generates for miniflux_postgres)
@@ -105,15 +110,40 @@ QUADLET_UP_VISITED="${QUADLET_UP_VISITED:-} $NAME"
 export QUADLET_UP_VISITED
 
 driver() { # driver <repo-script> [args...] — run a repo script in the driver image
+  # The state dir is mounted at its HOST path (not /tmp/test): a setup snippet
+  # that starts a container itself defers the run to the host (recorded by
+  # test/lib/setup-snippet.sh — the driver image has no podman), and the
+  # recorded paths must resolve on the host. DATA/STATE tell the snippet where
+  # its /var/mnt/data and the state dir are; WYSE_TEST_PORT_OFFSET lets
+  # scripts inside the driver derive shifted ports (routemap).
   podman run --rm --network host \
-    -v "$REPO":/pwd:ro,z -v "$STATE":/tmp/test:z \
+    -v "$REPO":/pwd:ro,z -v "$STATE":"$STATE":z \
+    -e DATA="$STATE/mnt" -e STATE="$STATE" \
     -e WYSE_TEST_PORT_OFFSET="${WYSE_TEST_PORT_OFFSET:-0}" \
     "$DRIVER_IMAGE" bash "/pwd/$1" "${@:2}"
 }
 
 run_setup() { # <svc> — the real setup snippet with test helpers, in the driver
-  log "setup snippet $1"
-  driver test/lib/setup-snippet.sh "$1"
+  local svc=$1 f cmd rootless
+  log "setup snippet $svc"
+  driver test/lib/setup-snippet.sh "$svc"
+  # Replay the container runs the snippet deferred (e.g. opencloud init): the
+  # driver image has no podman. Under podman unshare the replayed container
+  # gets the same rootless ownership mapping as a directly started stack
+  # container, and the snippet's output redirect (into a subuid-owned
+  # directory) works; rootful podman needs no unshare.
+  f=$STATE/deferred-podman/$svc
+  [ -f "$f" ] || return 0
+  rootless=$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null || true)
+  while IFS= read -r cmd; do
+    log "deferred setup container run on the host: $cmd"
+    if [ "$rootless" = "true" ]; then
+      podman unshare bash -c "$cmd"
+    else
+      bash -c "$cmd"
+    fi
+  done < "$f"
+  rm -f "$f"
 }
 
 # --- parse the quadlet --------------------------------------------------------
@@ -187,7 +217,10 @@ start_dep() { # <unit name without .service>
   esac
 }
 for u in ${REQUIRES[@]+"${REQUIRES[@]}"} ${AFTER[@]+"${AFTER[@]}"} ${WANTS[@]+"${WANTS[@]}"}; do
-  start_dep "${u%.service}"
+  case $u in
+    *.service) start_dep "${u%.service}";;
+    *) log "ignoring $u (not a service — no systemd in test mode)";;
+  esac
 done
 
 # --- route port (production port of routed containers) ---------------------------

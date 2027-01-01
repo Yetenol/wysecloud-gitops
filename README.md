@@ -30,6 +30,7 @@ bats -r test/
 
 ```sh
 bash test/lib/run.sh filebrowser    # opens http://localhost:8080 + prints a login code, streams logs, Ctrl-C to stop
+bash test/lib/run.sh opencloud      # OpenCloud on http://localhost:9200 (first start runs `opencloud init`)
 ```
 
 Invoked through `bash`: the scripts are not tracked executable (the bit does not survive a Windows working copy), so run them as `bash <script>` rather than `./<script>`.

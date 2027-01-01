@@ -1,6 +1,8 @@
 #!/bin/bash
 # shellcheck shell=bash
-# Runs in the driver image (repo at /pwd ro, state dir at /tmp/test rw): the
+# Runs in the driver image (repo at /pwd ro, state dir rw at its host path —
+# quadlet-up.sh's driver mounts it there and passes STATE/DATA/
+# WYSE_TEST_PORT_OFFSET in the env): the
 # test-mode run of wysecloud-jellyfin-apply.service, invoked by
 # test/lib/quadlet-up.sh once the jellyfin stack is healthy (the quadlet's
 # Wants=wysecloud-jellyfin-apply.service is deferred to this hook). It runs
@@ -21,7 +23,8 @@
 # project space exists. The plugin install downloads from GitHub, so the host
 # needs internet access, like the image pull does.
 set -euo pipefail
-export REPO=/pwd STATE=/tmp/test
+export REPO=/pwd
+: "${STATE:?must run via the quadlet-up.sh driver, which passes STATE}"
 # shellcheck source=/dev/null
 source /pwd/test/lib/routemap.sh
 
