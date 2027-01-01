@@ -57,6 +57,15 @@ but podman.
   `lib/login-code-mint.sh`). Prints the code on stdout, the sign-in page URL
   and an optional full link (with a `redirect` argument) on stderr.
 - `lib/flow-*.sh` — the sign-in flows, run in the driver image.
+- `lib/prestart-<name>.sh` / `lib/apply-<name>.sh` — optional per-service
+  hooks run by `quadlet-up.sh`: the prestart hook runs before every start once
+  the volume sources exist (preflight checks, and — with `REMAP=1`, when no
+  `TEST_LISTEN_*` hint applies — a listen-port remap no hint can express;
+  jellyfin preflights the >2GiB of disk space it needs and seeds
+  `network.xml`, its port ignoring env vars and CMD args); the apply hook
+  runs a deferred apply-oneshot dependency (jellyfin's
+  `wysecloud-jellyfin-apply`) against the healthy stack, invoking the repo's
+  own apply script with the test-mode paths and URLs.
 - `lib/annotate.sh` — turns bats' TAP output into PR annotations in CI
   (stdout workflow commands, no token scopes).
 - `hints/<name>.env` — per-service test hints: only what the repo's
@@ -78,7 +87,9 @@ but podman.
   `quadlet-up.sh` translates `Image`, `Environment`, `EnvironmentFile`,
   `Volume`, `User`, `PodmanArgs`, `Exec` and `HealthCmd` into `podman run`
   args, resolves `[Unit]` dependencies (`wysecloud-setup@<svc>` runs the real
-  setup snippet; `<x>.service` with a quadlet starts recursively), and
+  setup snippet; `<x>.service` with a quadlet starts recursively; an apply
+  oneshot with a repo script `usr/local/bin/<x>`, e.g. `wysecloud-jellyfin-apply`,
+  runs after the stack is healthy via `lib/apply-<name>.sh`), and
   rewrites only what must differ in test mode:
   - public `https://<host>.yetenol.de` URLs → `http://localhost:<port>`,
     with the port derived from the traefik route map plus `hints/`;
@@ -90,7 +101,9 @@ but podman.
   - the listen port, when `hints/` says the test port must differ from
     production or `WYSE_TEST_PORT_OFFSET` shifts it
     (`TEST_LISTEN_CONFIG`/`TEST_LISTEN_KEY` for config files, `TEST_LISTEN_ENV`
-    for env vars, `TEST_LISTEN_ARGS` for image CMD args).
+    for env vars, `TEST_LISTEN_ARGS` for image CMD args, or a
+    `lib/prestart-<name>.sh` hook that performs the remap itself with
+    `REMAP=1`).
   Every other field — `pkceEnabled`, `allowedGroups`, scopes, `adminGroup`,
   read-only sources — comes from the repo **verbatim**, so a config bug in
   the repo fails the test. `prepare.sh` fails loudly if the repo config
@@ -172,8 +185,12 @@ login code → consent → callback → authenticated session.
    `/dev/fuse`), or a manual `ConditionPathExists` file must be satisfied —
    see `hints/filebrowser.env` for the recognized keys. Under
    `WYSE_TEST_PORT_OFFSET` every port-binding container needs a listen remap
-   hint (`TEST_LISTEN_ENV` / `TEST_LISTEN_CONFIG` / `TEST_LISTEN_ARGS`) or the
-   run dies loudly; at offset 0 production ports are kept.
+   hint (`TEST_LISTEN_ENV` / `TEST_LISTEN_CONFIG` / `TEST_LISTEN_ARGS`) or a
+   `lib/prestart-<name>.sh` hook, or the run dies loudly; at offset 0
+   production ports are kept. A dependency that is an apply oneshot (repo
+   script `usr/local/bin/<unit>`, no quadlet) is deferred and run after the
+   stack is healthy — add `lib/apply-<name>.sh` to invoke it with test-mode
+   paths (see `lib/apply-jellyfin.sh`).
 2. Write `lib/flow-<app>.sh` (runs in the driver image; copy the structure
    of `flow-quantum-login.sh`) and `auth/<app>.bats` (copy
    `auth/miniflux-login.bats`: fixture up, `quadlet-up.sh <name>`, flow).
