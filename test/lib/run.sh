@@ -16,6 +16,12 @@
 # Invoked through bash: the scripts are not tracked executable (the bit does
 # not survive a Windows working copy).
 #
+# WYSE_TEST_ID (optional, lowercase letters/digits/dashes, e.g. the git
+# worktree name) isolates this run's state dir, container names and driver
+# image from another instance on the same host; WYSE_TEST_PORT_OFFSET
+# (non-negative integer) shifts the host ports so instances can run
+# simultaneously (listen remap via test/hints/, see test/README.md).
+#
 # The granular pieces remain for the test suite, which needs the fixture up
 # across several tests per file: test/lib/fixture.sh up|down and
 # test/lib/quadlet-up.sh <name> (see test/README.md). `bats -r test/` is the
@@ -25,11 +31,21 @@ set -euo pipefail
 NAME=${1:?usage: run.sh <quadlet-name> [--no-code]}
 shift
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test}
+STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}}
+export STATE   # children (fixture.sh, quadlet-up.sh) must use the same dir
+PREFIX=wysecloud-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}-
 QUADLET=$REPO/etc/containers/systemd/$NAME.container
 
 log() { echo "run[$NAME]: $*" >&2; }
 die() { log "$*"; exit 1; }
+
+case ${WYSE_TEST_ID:-} in
+  '') ;;
+  *[!a-z0-9-]*) die "WYSE_TEST_ID must be lowercase letters, digits and dashes (got: $WYSE_TEST_ID)";;
+esac
+case ${WYSE_TEST_PORT_OFFSET:-0} in
+  *[!0-9]*) die "WYSE_TEST_PORT_OFFSET must be a non-negative integer (got: ${WYSE_TEST_PORT_OFFSET:-})";;
+esac
 
 NO_CODE=0
 case ${1:-} in
@@ -77,7 +93,7 @@ cleanup() {
     log "stopping this run's stack (fixture left running)"
     comm -13 <(sort -u "$BEFORE") <(sort -u "$STATE/containers") | while IFS= read -r c; do
       podman rm -f "$c" >/dev/null 2>&1
-      sed -i "/^${c#wysecloud-test-}\$/d" "$STATE/stack-containers" 2>/dev/null
+      sed -i "/^${c#"$PREFIX"}\$/d" "$STATE/stack-containers" 2>/dev/null
     done
     cp "$BEFORE" "$STATE/containers"
     sed -i "/^${VAR}=/d" "$STATE/state.env" 2>/dev/null
@@ -90,7 +106,7 @@ trap 'exit 143' TERM
 
 # --- 1. ensure the fixture ----------------------------------------------------
 if [ -f "$STATE/state.env" ]; then
-  podman exec wysecloud-test-pocket-id /app/pocket-id healthcheck >/dev/null 2>&1 \
+  podman exec "${PREFIX}pocket-id" /app/pocket-id healthcheck >/dev/null 2>&1 \
     || die "stale fixture state in $STATE (Pocket ID not running) — bash test/lib/fixture.sh down first"
   log "fixture already up, reusing it"
 else
@@ -104,8 +120,8 @@ fi
 bash "$REPO/test/lib/quadlet-up.sh" "$NAME"
 
 # --- 3. print the URL and login code, open the URL, stream the logs ------------
-CNAME=wysecloud-test-$(sed -n 's/^ContainerName=//p' "$QUADLET" | head -1)
-CNAME=${CNAME:-wysecloud-test-$NAME}
+CNAME=$PREFIX$(sed -n 's/^ContainerName=//p' "$QUADLET" | head -1)
+CNAME=${CNAME:-$PREFIX$NAME}
 URL=$(sed -n "s/^${VAR}=//p" "$STATE/state.env")
 [ -n "$URL" ] || die "no $VAR in $STATE/state.env — the service has no routable test port"
 PURL=$(sed -n 's/^POCKET_ID_URL=//p' "$STATE/state.env")

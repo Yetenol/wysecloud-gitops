@@ -17,15 +17,21 @@
 # bash test/lib/fixture.sh up). The minting runs in the driver image, so the
 # host needs only podman. Invoked through bash: the scripts are not tracked
 # executable (the bit does not survive a Windows working copy).
+# Honors WYSE_TEST_ID and STATE like the other test/lib scripts.
 set -euo pipefail
 USERNAME=${1:-quantum-test}
 TTL=${2:-30m}
 REDIRECT=${3:-}
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test}
-DRIVER_IMAGE=localhost/wysecloud-test-driver
+STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}}
+DRIVER_IMAGE=localhost/wysecloud-test-driver${WYSE_TEST_ID:+:$WYSE_TEST_ID}
 
 die() { echo "login-code: $*" >&2; exit 1; }
+
+case ${WYSE_TEST_ID:-} in
+  '') ;;
+  *[!a-z0-9-]*) die "WYSE_TEST_ID must be lowercase letters, digits and dashes (got: $WYSE_TEST_ID)";;
+esac
 [ -f "$STATE/state.env" ] \
   || die "fixture not up — start it with: bash test/lib/run.sh <name> (or bash test/lib/fixture.sh up)"
 # shellcheck source=/dev/null

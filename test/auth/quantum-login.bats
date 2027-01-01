@@ -31,7 +31,7 @@ teardown_file() {
 setup() {
   REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/../.." && pwd)
   # shellcheck disable=SC1091
-  source "${TMPDIR:-/tmp}/wysecloud-gitops-test/state.env"
+  source "${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}}/state.env"
 }
 
 flow() { # flow <username> <success|denied>
@@ -39,7 +39,7 @@ flow() { # flow <username> <success|denied>
     -v "$REPO_ROOT":/pwd:ro,z \
     -e USERNAME="$1" -e EXPECT="$2" -e STATIC_API_KEY="$STATIC_API_KEY" \
     -e QUANTUM_URL="$FILEBROWSER_URL" -e POCKET_ID_URL="$POCKET_ID_URL" \
-    localhost/wysecloud-test-driver bash /pwd/test/lib/flow-quantum-login.sh
+    "localhost/wysecloud-test-driver${WYSE_TEST_ID:+:$WYSE_TEST_ID}" bash /pwd/test/lib/flow-quantum-login.sh
   if [ "$status" -ne 0 ]; then echo "$output"; fi
 }
 

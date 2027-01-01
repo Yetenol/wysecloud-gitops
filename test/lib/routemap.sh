@@ -13,7 +13,7 @@
 #     mode must bind a different host port (filebrowser: 80 -> 8080)
 #
 # Expects REPO (default: the repo root, self-located) and optionally STATE,
-# HINTS_DIR. Provides:
+# HINTS_DIR, WYSE_TEST_ID. Provides:
 #   test_port_of <container>   — test host port; fails if undeterminable
 #   rewrite_value <string>     — public URLs + container hostnames -> localhost
 #                                 (for env values and config file lines)
@@ -25,8 +25,16 @@
 #                                 rewrite_value maps their URL hosts to localhost)
 
 REPO=${REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
-STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test}
+# WYSE_TEST_ID (optional, lowercase letters/digits/dashes, e.g. a git worktree
+# name) isolates one test instance from another on the same host: the state
+# dir carries the ID (container/volume/image names get it in fixture.sh,
+# quadlet-up.sh, run.sh). WYSE_TEST_PORT_OFFSET (optional, non-negative
+# integer, default 0) additionally shifts every derived test host port so
+# instances can run simultaneously; each app's listen port must be remapped to
+# match (hints in quadlet-up.sh, Pocket ID's PORT env in fixture.sh).
+STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}}
 HINTS_DIR=${HINTS_DIR:-$REPO/test/hints}
+PORT_OFFSET=${WYSE_TEST_PORT_OFFSET:-0}
 
 declare -A ROUTE_CONTAINER=()    # public host -> container name
 declare -A ROUTE_PORT=()         # public host -> production (container) port
@@ -61,13 +69,16 @@ for f in "$REPO"/etc/traefik/dynamic/*.yml; do
   ROUTE_PORT[$host]=${url##*:}
 done
 
-test_port_of() { # <container name> — prints the test host port
-  local cn=$1 h
-  if [ -n "${HINT_PORT[$cn]:-}" ]; then printf '%s' "${HINT_PORT[$cn]}"; return 0; fi
-  for h in "${!ROUTE_CONTAINER[@]}"; do
-    if [ "${ROUTE_CONTAINER[$h]}" = "$cn" ]; then printf '%s' "${ROUTE_PORT[$h]}"; return 0; fi
-  done
-  return 1
+test_port_of() { # <container name> — prints the test host port (incl. offset)
+  local cn=$1 h p=""
+  if [ -n "${HINT_PORT[$cn]:-}" ]; then p=${HINT_PORT[$cn]}
+  else
+    for h in "${!ROUTE_CONTAINER[@]}"; do
+      if [ "${ROUTE_CONTAINER[$h]}" = "$cn" ]; then p=${ROUTE_PORT[$h]}; break; fi
+    done
+  fi
+  [ -n "$p" ] || return 1
+  printf '%s' "$((10#$p + 10#$PORT_OFFSET))"
 }
 
 url_sed_args() { # sed args rewriting public https URLs to localhost test addresses
@@ -87,8 +98,12 @@ rewrite_url() { # <string> — public URLs only
 
 rewrite_hostnames() { # <string> — container names in URL-authority host position
   # only an exact host match is rewritten (postgres://miniflux:pw@miniflux_postgres/db
-  # keeps its user and db name); bare hostnames without a scheme are left alone
-  local v=$1 cn scheme auth userinfo hostport host port rest
+  # keeps its user and db name); bare hostnames without a scheme are left alone.
+  # Under WYSE_TEST_PORT_OFFSET the port shifts too: an explicit port is the
+  # container's pre-offset test port, and a missing port (e.g. the setup
+  # snippet's DATABASE_URL) gets the container's shifted test port made
+  # explicit — at offset 0 nothing changes.
+  local v=$1 cn scheme auth userinfo hostport host port rest p
   for cn in "${STACK_CONTAINERS[@]}"; do
     if [[ $v =~ ^([a-zA-Z][a-zA-Z0-9+.-]*://)([^/]*)(/.*)?$ ]]; then
       scheme=${BASH_REMATCH[1]}; auth=${BASH_REMATCH[2]}; rest=${BASH_REMATCH[3]:-}
@@ -96,7 +111,17 @@ rewrite_hostnames() { # <string> — container names in URL-authority host posit
       if [[ $auth == *@* ]]; then userinfo=${auth%%@*}@; hostport=${auth##*@}; fi
       host=${hostport%%:*}; port=""
       [[ $hostport == *:* ]] && port=:${hostport##*:}
-      if [ "$host" = "$cn" ]; then v=$scheme$userinfo"localhost"$port$rest; fi
+      if [ "$host" = "$cn" ]; then
+        if [ "$PORT_OFFSET" != 0 ]; then
+          if [ -n "$port" ]; then
+            p=${port#:}
+            [[ $p =~ ^[0-9]+$ ]] && port=:$((10#$p + 10#$PORT_OFFSET))
+          elif p=$(test_port_of "$cn"); then
+            port=:$p
+          fi
+        fi
+        v=$scheme$userinfo"localhost"$port$rest
+      fi
     fi
   done
   printf '%s' "$v"

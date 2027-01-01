@@ -26,27 +26,46 @@
 #   - ConditionPathExists -> honored, or overridden by hints
 #
 # What stays per-service is only what conventions cannot express, in
-# test/hints/<name>.env (optional): TEST_PORT (when the test host port must
-# differ from production), TEST_LISTEN_CONFIG/TEST_LISTEN_KEY (when the listen
-# port lives in a config file — env-var-based listen remap is not supported
-# yet), TEST_SKIP_DEPS (emulate a dependency: setup snippet, no container),
-# TEST_SATISFY_CONDITIONS. See test/hints/filebrowser.env for the format.
+# test/hints/<name>.env (optional): TEST_PORT (the test port before the
+# offset, when it must differ from production or the container is unrouted),
+# TEST_LISTEN_CONFIG/TEST_LISTEN_KEY (the listen port lives in a config file),
+# TEST_LISTEN_ENV (the listen port lives in an Environment= value and is
+# rewritten there, or the var is added for in-container clients like PGPORT),
+# TEST_LISTEN_ARGS (the listen port goes in image CMD args, %PORT%
+# placeholder), TEST_SKIP_DEPS (emulate a dependency: setup snippet, no
+# container), TEST_SATISFY_CONDITIONS. See test/hints/filebrowser.env for the
+# format. Under WYSE_TEST_PORT_OFFSET a container whose shifted port differs
+# from the port it binds by default needs a listen remap hint or the run dies
+# loudly.
 #
 # The stack registers itself in the state dir: $STATE/containers (fixture.sh
 # down stops them), $STATE/stack-containers (hostname rewrites) and
 # <NAME>_URL in $STATE/state.env (for flows and interactive poking).
-# Run one stack at a time: containers bind their ports on the host network.
+# Containers bind their ports on the host network. WYSE_TEST_ID (optional,
+# lowercase letters/digits/dashes) suffixes the state dir, container names and
+# driver image tag; WYSE_TEST_PORT_OFFSET (optional, non-negative integer)
+# shifts every test host port, with each app's listen port remapped via hints
+# (below) so several git worktrees can run stacks simultaneously. Without an
+# offset, run one stack at a time.
 set -euo pipefail
 
 NAME=${1:?usage: quadlet-up.sh <quadlet-name>}
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test}
+STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}}
 QUADLETS=$REPO/etc/containers/systemd
-DRIVER_IMAGE=localhost/wysecloud-test-driver
+DRIVER_IMAGE=localhost/wysecloud-test-driver${WYSE_TEST_ID:+:$WYSE_TEST_ID}
 HINTS=$REPO/test/hints/$NAME.env
 
 log() { echo "quadlet-up[$NAME]: $*" >&2; }
 die() { log "$*"; exit 1; }
+
+case ${WYSE_TEST_ID:-} in
+  '') ;;
+  *[!a-z0-9-]*) die "WYSE_TEST_ID must be lowercase letters, digits and dashes (got: $WYSE_TEST_ID)";;
+esac
+case ${WYSE_TEST_PORT_OFFSET:-0} in
+  *[!0-9]*) die "WYSE_TEST_PORT_OFFSET must be a non-negative integer (got: ${WYSE_TEST_PORT_OFFSET:-})";;
+esac
 
 [ -f "$QUADLETS/$NAME.container" ] || die "no quadlet $QUADLETS/$NAME.container"
 [ -f "$STATE/state.env" ] || die "fixture not up ($STATE/state.env missing) — run test/lib/fixture.sh up first"
@@ -55,6 +74,8 @@ die() { log "$*"; exit 1; }
 TEST_PORT=""
 TEST_LISTEN_CONFIG=""
 TEST_LISTEN_KEY=""
+TEST_LISTEN_ENV=""
+TEST_LISTEN_ARGS=""
 TEST_SKIP_DEPS=""
 TEST_SATISFY_CONDITIONS=0
 if [ -f "$HINTS" ]; then
@@ -119,7 +140,7 @@ while IFS= read -r line || [ -n "$line" ]; do
 done < "$QUADLETS/$NAME.container"
 
 CONTAINER_NAME=${C[ContainerName]:-$NAME}
-CNAME=wysecloud-test-$CONTAINER_NAME
+CNAME=wysecloud-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}-$CONTAINER_NAME
 log "parsed $NAME.container (container $CONTAINER_NAME)"
 
 # --- conditions ----------------------------------------------------------------
@@ -153,17 +174,11 @@ for u in ${REQUIRES[@]+"${REQUIRES[@]}"} ${AFTER[@]+"${AFTER[@]}"} ${WANTS[@]+"$
   start_dep "${u%.service}"
 done
 
-# --- test port consistency ------------------------------------------------------
-# TEST_PORT may only differ from the production port when the listen setting
-# can be rewritten (config file today; env-var listen remap is not supported).
+# --- route port (production port of routed containers) ---------------------------
 routeport=""
 for h in "${!ROUTE_CONTAINER[@]}"; do
   [ "${ROUTE_CONTAINER[$h]}" = "$CONTAINER_NAME" ] && routeport=${ROUTE_PORT[$h]}
 done
-if [ -n "$TEST_PORT" ] && [ -n "$routeport" ] && [ "$TEST_PORT" != "$routeport" ] \
-   && [ -z "$TEST_LISTEN_CONFIG" ]; then
-  die "TEST_PORT=$TEST_PORT differs from the production port $routeport, but no TEST_LISTEN_CONFIG hint — cannot remap the listen port"
-fi
 
 # --- repo config copies (Volume sources under /etc) ------------------------------
 declare -A COPY=()
@@ -178,8 +193,9 @@ for v in ${VOL[@]+"${VOL[@]}"}; do
       if [ "$TEST_LISTEN_CONFIG" = "$src" ]; then
         old_listen_port=$(grep -E "^[[:space:]]*${TEST_LISTEN_KEY}:" "$REPO$src" | head -1 | grep -oE '[0-9]+' | head -1 || true)
         [ -n "$old_listen_port" ] || die "no ${TEST_LISTEN_KEY} port found in $src"
-        sed -E "s|^([[:space:]]*${TEST_LISTEN_KEY}:[[:space:]]*)$old_listen_port|\1${TEST_PORT:-$old_listen_port}|" "$REPO$src" > "$dst"
-        log "config copy $src: listen port $old_listen_port -> ${TEST_PORT:-$old_listen_port}"
+        listen_port=$((10#${TEST_PORT:-$old_listen_port} + 10#$PORT_OFFSET))
+        sed -E "s|^([[:space:]]*${TEST_LISTEN_KEY}:[[:space:]]*)$old_listen_port|\1$listen_port|" "$REPO$src" > "$dst"
+        log "config copy $src: listen port $old_listen_port -> $listen_port"
       else
         cp "$REPO$src" "$dst"
       fi
@@ -188,6 +204,30 @@ for v in ${VOL[@]+"${VOL[@]}"}; do
       ;;
   esac
 done
+
+# --- listen port remap (deviating test port / WYSE_TEST_PORT_OFFSET) -------------
+# prod_port — the port the container binds without test-mode remap: the config
+# file listen port, else the traefik route port, else the TEST_PORT hint
+# (unrouted dependencies like miniflux_postgres declare their port there).
+# test_pre — the test port before the offset: TEST_PORT hint, else route port,
+# else config listen port. final_port — test_pre + WYSE_TEST_PORT_OFFSET.
+# A remap is needed whenever final_port differs from prod_port; the mechanism
+# comes from hints (TEST_LISTEN_CONFIG, TEST_LISTEN_ENV, TEST_LISTEN_ARGS).
+prod_port=$old_listen_port
+[ -n "$prod_port" ] || prod_port=$routeport
+[ -n "$prod_port" ] || prod_port=$TEST_PORT
+test_pre=$TEST_PORT
+[ -n "$test_pre" ] || test_pre=$routeport
+[ -n "$test_pre" ] || test_pre=$old_listen_port
+final_port=""
+if [ -n "$test_pre" ]; then final_port=$((10#$test_pre + 10#$PORT_OFFSET)); fi
+remap=0
+if [ -n "$final_port" ] && [ "$final_port" != "$prod_port" ]; then
+  remap=1
+  if [ -z "$TEST_LISTEN_CONFIG" ] && [ -z "$TEST_LISTEN_ENV" ] && [ -z "$TEST_LISTEN_ARGS" ]; then
+    die "test port $final_port differs from the port $CONTAINER_NAME binds by default ($prod_port) but no listen remap hint (TEST_LISTEN_CONFIG/TEST_LISTEN_ENV/TEST_LISTEN_ARGS) — see test/hints/"
+  fi
+fi
 
 # --- stack containers (for hostname rewrites) ------------------------------------
 if [ -f "$STATE/stack-containers" ]; then
@@ -199,10 +239,27 @@ STACK_CONTAINERS+=("$CONTAINER_NAME")
 run_args=(run -d --name "$CNAME" --network host)
 [ -n "${C[User]:-}" ] && run_args+=(--user "${C[User]}")
 if [ -n "${C[PodmanArgs]:-}" ]; then read -ra _pa <<< "${C[PodmanArgs]}"; run_args+=("${_pa[@]}"); fi
+listen_env_seen=0
 for e in ${ENV[@]+"${ENV[@]}"}; do
   k=${e%%=*}; v=$(rewrite_value "${e#*=}")
+  if [ "$remap" = 1 ] && [ -n "$TEST_LISTEN_ENV" ] && [ "$k" = "$TEST_LISTEN_ENV" ]; then
+    # the listen port lives in this env var's value (e.g. LISTEN_ADDR=0.0.0.0:8080)
+    case $v in
+      "$prod_port") v=$final_port;;
+      *:"$prod_port") v=${v%:"$prod_port"}:$final_port;;
+      *) die "TEST_LISTEN_ENV=$k value '$v' does not carry the listen port $prod_port";;
+    esac
+    listen_env_seen=1
+    log "listen env $k: port $prod_port -> $final_port"
+  fi
   run_args+=(-e "$k=$v")
 done
+if [ "$remap" = 1 ] && [ -n "$TEST_LISTEN_ENV" ] && [ "$listen_env_seen" = 0 ]; then
+  # not set by the quadlet: add it with the final port (e.g. PGPORT for
+  # in-container clients and healthchecks like pg_isready)
+  run_args+=(-e "$TEST_LISTEN_ENV=$final_port")
+  log "listen env $TEST_LISTEN_ENV=$final_port (added)"
+fi
 for f in ${ENVFILE[@]+"${ENVFILE[@]}"}; do
   rf=$(rewrite_hostpath "$f")
   [ -f "$rf" ] || die "env file $f (remapped: $rf) not found — its setup snippet or apply step did not run"
@@ -225,6 +282,12 @@ for v in ${VOL[@]+"${VOL[@]}"}; do
 done
 run_args+=("${C[Image]}")
 if [ -n "${C[Exec]:-}" ]; then read -ra _ex <<< "${C[Exec]}"; run_args+=("${_ex[@]}"); fi
+if [ "$remap" = 1 ] && [ -n "$TEST_LISTEN_ARGS" ]; then
+  [ -z "${C[Exec]:-}" ] || die "TEST_LISTEN_ARGS and Exec are both set for $NAME — both would replace the image CMD"
+  read -ra _la <<< "${TEST_LISTEN_ARGS//%PORT%/$final_port}"
+  run_args+=("${_la[@]}")
+  log "listen args: ${TEST_LISTEN_ARGS//%PORT%/$final_port}"
+fi
 
 podman rm -f "$CNAME" >/dev/null 2>&1 || true
 podman "${run_args[@]}" >/dev/null
@@ -244,9 +307,12 @@ fi
 # --- health wait ---------------------------------------------------------------------
 if [ -n "${C[HealthCmd]:-}" ]; then
   hc=${C[HealthCmd]}
-  if [ -n "$old_listen_port" ] && [ -n "$TEST_PORT" ]; then
-    hc=$(printf '%s' "$hc" | sed -e "s|127.0.0.1:$old_listen_port|127.0.0.1:$TEST_PORT|g" \
-                                 -e "s|localhost:$old_listen_port|localhost:$TEST_PORT|g")
+  if [ "$remap" = 1 ] && [ -n "$prod_port" ]; then
+    # hardcoded healthcheck port (e.g. filebrowser's 127.0.0.1:80); healthchecks
+    # that read their config (miniflux -healthcheck auto, pg_isready via PGPORT)
+    # follow the remapped listen port on their own — the sed is a no-op for them
+    hc=$(printf '%s' "$hc" | sed -e "s|127.0.0.1:$prod_port|127.0.0.1:$final_port|g" \
+                                 -e "s|localhost:$prod_port|localhost:$final_port|g")
   fi
   read -ra _hc <<< "$hc"
   healthy=""
