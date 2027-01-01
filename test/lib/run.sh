@@ -12,7 +12,10 @@
 #      the fixture too, if this command started it. A fixture that was already
 #      running is left running; only this run's containers are stopped.
 #
-# Usage: bash test/lib/run.sh <quadlet-name> [--no-code]
+# Usage: bash test/lib/run.sh <quadlet-name-or-service> [--no-code]
+# The name is the quadlet file base name (filebrowser, miniflux) or the
+# public service name (immich -> the immich-server quadlet behind the
+# photos.yetenol.de route; resolved via test/lib/routemap.sh).
 # Invoked through bash: the scripts are not tracked executable (the bit does
 # not survive a Windows working copy).
 #
@@ -28,13 +31,12 @@
 # "fixture up, run all service tests, fixture down" command.
 set -euo pipefail
 
-NAME=${1:?usage: run.sh <quadlet-name> [--no-code]}
+NAME=${1:?usage: run.sh <quadlet-name-or-service> [--no-code]}
 shift
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}}
 export STATE   # children (fixture.sh, quadlet-up.sh) must use the same dir
 PREFIX=wysecloud-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}-
-QUADLET=$REPO/etc/containers/systemd/$NAME.container
 
 log() { echo "run[$NAME]: $*" >&2; }
 die() { log "$*"; exit 1; }
@@ -51,8 +53,21 @@ NO_CODE=0
 case ${1:-} in
   --no-code) NO_CODE=1 ;;
   '') ;;
-  *) die "unknown argument: $1 (usage: run.sh <quadlet-name> [--no-code])" ;;
+  *) die "unknown argument: $1 (usage: run.sh <quadlet-name-or-service> [--no-code])" ;;
 esac
+
+# A service can be named by its quadlet (filebrowser) or by its public
+# service name (immich -> the immich-server quadlet behind the
+# photos.yetenol.de route); see resolve_quadlet in routemap.sh.
+# shellcheck source=/dev/null
+source "$REPO/test/lib/routemap.sh"
+RESOLVED=$(resolve_quadlet "$NAME") \
+  || die "no quadlet etc/containers/systemd/$NAME.container and no route etc/traefik/dynamic/$NAME.yml"
+if [ "$RESOLVED" != "$NAME" ]; then
+  log "service $NAME resolves to quadlet $RESOLVED"
+  NAME=$RESOLVED
+fi
+QUADLET=$REPO/etc/containers/systemd/$NAME.container
 
 # Hand a URL to the desktop's default browser, detached so it never blocks the
 # log stream. Honors $BROWSER (a single command); returns 1 when no opener

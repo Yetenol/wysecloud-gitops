@@ -5,9 +5,13 @@
 # start code — the container definition comes from etc/containers/systemd/
 # <name>.container verbatim, and only what must differ in test mode is rewritten.
 #
-# Usage: test/lib/quadlet-up.sh <quadlet-name>
+# Usage: test/lib/quadlet-up.sh <quadlet-name-or-service>
 # Host needs: bash, podman, coreutils, grep, sed. Anything needing curl/jq/
 # openssl (setup snippets, flows) runs in the driver image.
+#
+# The name is the quadlet file base name (miniflux) or the public service
+# name (immich -> the immich-server quadlet behind the photos.yetenol.de
+# route; resolved via test/lib/routemap.sh, resolve_quadlet).
 #
 # What is general (derived from the repo's own declarations, see
 # test/lib/routemap.sh):
@@ -31,7 +35,12 @@
 #   - container hostnames in URL position -> localhost (e.g. the
 #     DATABASE_URL a setup snippet generates for miniflux_postgres)
 #   - /var/mnt/data -> the state dir (volumes, EnvironmentFile locations);
-#     repo config files mounted from /etc -> rewritten copies in the state dir
+#     repo config files mounted from /etc -> rewritten copies in the state dir;
+#     host paths outside /var/mnt/data and /etc die loudly (skip them via
+#     hints, TEST_SKIP_VOLUMES)
+#   - bare container hostnames (immich's DB_HOSTNAME=immich_postgres) do not
+#     resolve on the host network, so every stack container name is mapped to
+#     loopback via podman's --add-host
 #   - ConditionPathExists -> honored, or overridden by hints
 #
 # What stays per-service is only what conventions cannot express, in
@@ -42,16 +51,18 @@
 # rewritten there, or the var is added for in-container clients like PGPORT),
 # TEST_LISTEN_ARGS (the listen port goes in image CMD args, %PORT%
 # placeholder), TEST_SKIP_DEPS (emulate a dependency: setup snippet, no
-# container), TEST_SATISFY_CONDITIONS. See test/hints/filebrowser.env for the
-# format. Under WYSE_TEST_PORT_OFFSET a container whose shifted port differs
+# container), TEST_SKIP_VOLUMES (leave out volume sources that are host files,
+# not repo files), TEST_SATISFY_CONDITIONS. See test/hints/filebrowser.env for
+# the format. Under WYSE_TEST_PORT_OFFSET a container whose shifted port differs
 # from the port it binds by default needs a listen remap hint, or
 # test/lib/prestart-<name>.sh — a host-side hook run before every start (once
 # the volume sources exist) with STATE/NAME/PROD_PORT/FINAL_PORT/REMAP in its
 # environment; REMAP=1 when no hint applies and the hook owns the remap (e.g.
 # jellyfin seeds network.xml in its config volume, its port ignoring env vars
 # and CMD args), and the hook may also run preflight checks (jellyfin refuses
-# to start with under 2GiB free in its config volume) — or the run dies
-# loudly.
+# to start with under 2GiB free in its config volume) or patch the state-dir
+# config copies (immich flips oauth.autoRegister — a fresh instance has no
+# users to sign in as) — or the run dies loudly.
 #
 # The stack registers itself in the state dir: $STATE/containers (fixture.sh
 # down stops them), $STATE/stack-containers (hostname rewrites) and
@@ -64,12 +75,11 @@
 # offset, run one stack at a time.
 set -euo pipefail
 
-NAME=${1:?usage: quadlet-up.sh <quadlet-name>}
+NAME=${1:?usage: quadlet-up.sh <quadlet-name-or-service>}
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 STATE=${STATE:-${TMPDIR:-/tmp}/wysecloud-gitops-test${WYSE_TEST_ID:+-$WYSE_TEST_ID}}
 QUADLETS=$REPO/etc/containers/systemd
 DRIVER_IMAGE=localhost/wysecloud-test-driver${WYSE_TEST_ID:+:$WYSE_TEST_ID}
-HINTS=$REPO/test/hints/$NAME.env
 
 log() { echo "quadlet-up[$NAME]: $*" >&2; }
 die() { log "$*"; exit 1; }
@@ -82,6 +92,20 @@ case ${WYSE_TEST_PORT_OFFSET:-0} in
   *[!0-9]*) die "WYSE_TEST_PORT_OFFSET must be a non-negative integer (got: ${WYSE_TEST_PORT_OFFSET:-})";;
 esac
 
+# shellcheck source=/dev/null
+source "$REPO/test/lib/routemap.sh"
+
+# A service can be named by its quadlet (miniflux) or by its public service
+# name (immich -> the immich-server quadlet behind the photos.yetenol.de
+# route); see resolve_quadlet in routemap.sh.
+RESOLVED=$(resolve_quadlet "$NAME") \
+  || die "no quadlet $QUADLETS/$NAME.container and no route $REPO/etc/traefik/dynamic/$NAME.yml"
+if [ "$RESOLVED" != "$NAME" ]; then
+  log "service $NAME resolves to quadlet $RESOLVED"
+  NAME=$RESOLVED
+fi
+HINTS=$REPO/test/hints/$NAME.env
+
 [ -f "$QUADLETS/$NAME.container" ] || die "no quadlet $QUADLETS/$NAME.container"
 [ -f "$STATE/state.env" ] || die "fixture not up ($STATE/state.env missing) — run test/lib/fixture.sh up first"
 
@@ -92,15 +116,13 @@ TEST_LISTEN_KEY=""
 TEST_LISTEN_ENV=""
 TEST_LISTEN_ARGS=""
 TEST_SKIP_DEPS=""
+TEST_SKIP_VOLUMES=""
 TEST_SATISFY_CONDITIONS=0
 if [ -f "$HINTS" ]; then
   # shellcheck source=/dev/null
   source "$HINTS"
   log "hints: $HINTS"
 fi
-
-# shellcheck source=/dev/null
-source "$REPO/test/lib/routemap.sh"
 
 # dependency cycle guard / dedup: names already started in this stack
 case " ${QUADLET_UP_VISITED:-} " in
@@ -234,9 +256,12 @@ declare -A COPY=()
 old_listen_port=""
 for v in ${VOL[@]+"${VOL[@]}"}; do
   src=${v%%:*}
+  case " $TEST_SKIP_VOLUMES " in
+    *" $src "*) log "volume $src skipped (TEST_SKIP_VOLUMES)"; continue;;
+  esac
   case $src in
     /etc/*)
-      [ -f "$REPO$src" ] || die "volume source $src is not a repo file (manual production file? emulate the service via TEST_SKIP_DEPS)"
+      [ -f "$REPO$src" ] || die "volume source $src is not a repo file (manual production file? skip it via TEST_SKIP_VOLUMES in $HINTS)"
       dst=$STATE$src
       mkdir -p "$(dirname "$dst")"
       if [ "$TEST_LISTEN_CONFIG" = "$src" ]; then
@@ -299,6 +324,16 @@ STACK_CONTAINERS+=("$CONTAINER_NAME")
 
 # --- build podman run -------------------------------------------------------------
 run_args=(run -d --name "$CNAME" --network host)
+# Bare container hostnames (immich's DB_HOSTNAME=immich_postgres,
+# REDIS_HOSTNAME=immich_redis) do not resolve on the host network; map every
+# stack container name to loopback so they do. URL-position hostnames are
+# rewritten to localhost separately (routemap.sh rewrite_hostnames).
+declare -A add_host_seen=()
+for cn in ${STACK_CONTAINERS[@]+"${STACK_CONTAINERS[@]}"}; do
+  [ -n "${add_host_seen[$cn]:-}" ] && continue
+  add_host_seen[$cn]=1
+  run_args+=(--add-host "$cn:127.0.0.1")
+done
 [ -n "${C[User]:-}" ] && run_args+=(--user "${C[User]}")
 if [ -n "${C[PodmanArgs]:-}" ]; then read -ra _pa <<< "${C[PodmanArgs]}"; run_args+=("${_pa[@]}"); fi
 listen_env_seen=0
@@ -334,10 +369,13 @@ for f in ${ENVFILE[@]+"${ENVFILE[@]}"}; do
 done
 for v in ${VOL[@]+"${VOL[@]}"}; do
   src=${v%%:*}; rest=${v#*:}
+  case " $TEST_SKIP_VOLUMES " in
+    *" $src "*) continue;; # logged in the config-copy loop above
+  esac
   case $src in
     /var/mnt/data/*) nsrc=$(rewrite_hostpath "$src"); mkdir -p "$nsrc";;
     /etc/*) nsrc=${COPY[$src]:-$(die "no state copy for $src")};;
-    /*) nsrc=$src;;
+    /*) die "volume source $src is a host path outside /var/mnt/data and /etc — skip it in test mode via TEST_SKIP_VOLUMES in $HINTS";;
     *) die "volume source $src not absolute";;
   esac
   run_args+=(-v "$nsrc:$rest")
@@ -382,10 +420,19 @@ if [ -n "${C[HealthCmd]:-}" ]; then
     hc=$(printf '%s' "$hc" | sed -e "s|127.0.0.1:$prod_port|127.0.0.1:$final_port|g" \
                                  -e "s|localhost:$prod_port|localhost:$final_port|g")
   fi
-  read -ra _hc <<< "$hc"
+  # podman runs a quadlet HealthCmd through the container's shell; emulate
+  # that for command lines with shell metacharacters (immich-redis pipes
+  # redis-cli into grep), exec form otherwise (images without a shell)
+  hc_shell=0
+  if grep -q '[|&;<>]' <<< "$hc"; then hc_shell=1; fi
   healthy=""
   for _ in $(seq 60); do
-    if podman exec "$CNAME" "${_hc[@]}" >/dev/null 2>&1; then healthy=1; break; fi
+    if [ "$hc_shell" = 1 ]; then
+      if podman exec "$CNAME" /bin/sh -c "$hc" >/dev/null 2>&1; then healthy=1; break; fi
+    else
+      read -ra _hc <<< "$hc"
+      if podman exec "$CNAME" "${_hc[@]}" >/dev/null 2>&1; then healthy=1; break; fi
+    fi
     # fail fast when the container died, instead of spinning out the whole
     # wait in silence (e.g. jellyfin refusing to start for lack of disk space)
     if [ "$(podman inspect --format '{{.State.Running}}' "$CNAME" 2>/dev/null)" != "true" ]; then
