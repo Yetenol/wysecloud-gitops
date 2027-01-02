@@ -27,9 +27,12 @@ die() { echo "$*" >&2; exit 1; }
 empty() { [ -z "$(ls -A "$1" 2>/dev/null)" ]; }
 
 # subvol <path>: create a btrfs subvolume. A plain directory in its place is
-# an error: snapshots, rollback and send/receive work per subvolume.
+# an error: snapshots, rollback and send/receive work per subvolume. On any
+# other filesystem (the test server, test/README.md) a directory has to do.
 subvol() {
-  if [ ! -e "$1" ]; then
+  if [ "$(stat -f -c %T "$DATA")" != btrfs ]; then
+    mkdir -p "$1"
+  elif [ ! -e "$1" ]; then
     btrfs subvolume create "$1" >/dev/null
     echo "created $1"
   elif [ "$(stat -c %i "$1")" != 256 ]; then

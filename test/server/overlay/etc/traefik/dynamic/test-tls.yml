@@ -1,0 +1,4 @@
+tls:
+  stores:
+    default:
+      defaultCertificate: {certFile: /tls/cert.pem, keyFile: /tls/key.pem}

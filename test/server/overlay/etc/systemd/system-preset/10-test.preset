@@ -1,0 +1,17 @@
+# Read before 50-wysecloud.preset, the first match wins.
+# Outside the server: GitHub, DNS, offsite backup, updates
+disable wysecloud-gitops-sync.*
+disable wysecloud-hook.socket
+disable wysecloud-ddns*
+disable wysecloud-backup.timer
+disable podman-auto-update.timer
+disable zincati.service
+# Needs its own kernel: the firewall. The container's network comes from Podman
+disable nftables.service
+disable NetworkManager*
+disable systemd-resolved*
+# Nobody logs in through SSH
+disable wysecloud-ssh-host-keys.service
+disable sshd.service
+# The data disk is a volume, mounted before systemd starts
+disable var-mnt-data.mount
