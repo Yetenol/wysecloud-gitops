@@ -10,9 +10,8 @@ permissions: {}
 
 jobs:
   # The whole bats suite, same tests as locally: the static checks (butane
-  # + ignition-validate, quadlet dry-run, nftables, shellcheck) and the
-  # real sign-in flows against a test Pocket ID and the real service
-  # containers, wired with this repo's own config (see test/README.md).
+  # + ignition-validate, quadlet dry-run, nftables, shellcheck), see
+  # test/README.md.
   test:
     runs-on: ubuntu-24.04
     permissions:
