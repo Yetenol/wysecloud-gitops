@@ -19,11 +19,17 @@ Home server `wysecloud`: Fedora CoreOS running Podman quadlets, deployed by merg
 - [bats](https://bats-core.readthedocs.io) — runs the test suite
 - Optional: [Jujutsu](https://jj-vcs.github.io/jj/) for the branch workflow below; plain git works just as well
 
-**Test**: one suite, the same tests locally and in CI — build and validate the install config, the quadlets, the firewall and the shell scripts (see [test/README.md](test/README.md)). Needs Podman and bats; CI also publishes the per-test results on the PR:
+**Test**: one suite, the same tests locally and in CI — build and validate the install config, the quadlets, the firewall and the shell scripts, and boot the real services behind Traefik and Pocket ID, including sign-in for some of them (see [test/README.md](test/README.md)). Needs Podman and bats; CI also publishes the per-test results on the PR:
 
 ```sh
 # setup: brew install bats-core
 bats -r test/
+```
+
+**Run a service locally**: boots a disposable copy of the server (Fedora CoreOS in a container) with the service behind Traefik and Pocket ID, and prints a login code and the command to open it in the browser. Ctrl-C removes it (see [test/README.md](test/README.md)):
+
+```sh
+bash test/run.sh miniflux    # without a name it lists the services
 ```
 
 **Configure**: units go in `etc/systemd/system/`, quadlets in `etc/containers/systemd/` and scripts in `usr/local/bin/`; enable a unit by listing it in [`50-wysecloud.preset`](etc/systemd/system-preset/50-wysecloud.preset). Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced: the user and its SSH key, the network keyfile in `bootstrap/files/` and the timezone. A wrong push there could lock the server out, so apply those changes by hand or reinstall. `bootstrap/` builds the install image (`config.ign`) from `config.bu` and these same trees; CI publishes it as a release asset.

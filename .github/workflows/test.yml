@@ -10,10 +10,11 @@ permissions: {}
 
 jobs:
   # The whole bats suite, same tests as locally: the static checks (butane
-  # + ignition-validate, quadlet dry-run, nftables, shellcheck), see
-  # test/README.md.
+  # + ignition-validate, quadlet dry-run, nftables, shellcheck) and the
+  # services on a disposable copy of the server (see test/README.md).
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
       contents: read   # checkout only; results go out as stdout annotations
     steps:

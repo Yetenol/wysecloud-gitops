@@ -50,6 +50,6 @@ transpile_and_validate() {
 
 @test "shellcheck: the shell scripts and bats files lint clean" {
   run "$PODMAN" run --rm -v "$PWD":/pwd:ro,z -w /pwd docker.io/koalaman/shellcheck:stable \
-    bootstrap/*.sh usr/local/bin/* usr/local/lib/wysecloud/setup/* test/lib/*.sh test/*/*.bats
+    bootstrap/*.sh usr/local/bin/* usr/local/lib/wysecloud/setup/* test/*.sh test/*.bats test/*/*.sh test/*/*.bats
   [ "$status" -eq 0 ]
 }

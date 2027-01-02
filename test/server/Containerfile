@@ -1,0 +1,32 @@
+# The test server: the production OS and config, plus the overlay. Together
+# with overlay/, this is the full list of what differs from production.
+FROM quay.io/fedora/fedora-coreos:stable
+
+# A certificate authority in place of Let's Encrypt
+RUN mkdir /etc/test-tls && cd /etc/test-tls \
+ && openssl req -quiet -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=wysecloud test CA" \
+      -keyout ca.key -out /etc/pki/ca-trust/source/anchors/test-ca.pem \
+ && openssl req -quiet -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=yetenol.de" \
+      -addext "subjectAltName=DNS:yetenol.de,DNS:*.yetenol.de" -addext "basicConstraints=critical,CA:FALSE" \
+      -CA /etc/pki/ca-trust/source/anchors/test-ca.pem -CAkey ca.key -keyout key.pem -out cert.pem \
+ && chmod 644 key.pem && update-ca-trust \
+ && echo 'resolve = "*:443:127.0.0.1"' > .curlrc
+
+# As bootstrap/config.bu installs them
+COPY etc/ /etc/
+COPY usr/local/ /var/usrlocal/
+COPY test/server/overlay/etc/ /etc/
+
+# One service at a time, to fit a workstation's memory: remove the others
+ARG SERVICE
+RUN cd /etc/containers/systemd && for f in *.container; do case $f in \
+      traefik.*|pocket-id.*|"$SERVICE"*) ;; \
+      *) rm "$f"; rm -f "/etc/systemd/system/wysecloud-${f%.container}-apply".*;; esac; done
+
+# The offsite backup is outside the server. The time zone is set by config.bu,
+# not by etc/
+RUN chmod +x /var/usrlocal/bin/* \
+ && systemctl preset-all \
+ && ln -s /dev/null /etc/systemd/system/restic-mount.service \
+ && ln -s ../usr/share/zoneinfo/Europe/Berlin /etc/localtime
+CMD ["/sbin/init"]
