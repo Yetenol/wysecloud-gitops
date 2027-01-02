@@ -19,24 +19,12 @@ Home server `wysecloud`: Fedora CoreOS running Podman quadlets, deployed by merg
 - [bats](https://bats-core.readthedocs.io) — runs the test suite
 - Optional: [Jujutsu](https://jj-vcs.github.io/jj/) for the branch workflow below; plain git works just as well
 
-**Test**: one suite, the same tests locally and in CI — build and validate the install config, the quadlets, the firewall and the shell scripts, and run the real services with the repo's config driving real Pocket ID sign-in flows (see [test/README.md](test/README.md)). Needs Podman and bats; CI also publishes the per-test results on the PR:
+**Test**: one suite, the same tests locally and in CI — build and validate the install config, the quadlets, the firewall and the shell scripts (see [test/README.md](test/README.md)). Needs Podman and bats; CI also publishes the per-test results on the PR:
 
 ```sh
 # setup: brew install bats-core
 bats -r test/
 ```
-
-**Run a service locally**: try a quadlet's configuration against a local Pocket ID — in a browser or with the scripted sign-in flows. One command ensures the identity fixture, starts the stack from its quadlet (rewriting only what must differ in test mode — URLs, ports, secret paths), prints its localhost address, opens it in the default browser (`RUN_NO_OPEN=1` to skip) and prints a hint for tailing the service logs; Ctrl-C stops the stack, and the fixture too if the command started it:
-
-```sh
-bash test/lib/run.sh filebrowser    # opens http://localhost:8080 + prints a login code and a log-tailing hint, Ctrl-C to stop
-bash test/lib/run.sh opencloud      # OpenCloud on http://localhost:9200 (first start runs `opencloud init`)
-bash test/lib/run.sh immich         # the whole stack (server, postgres, valkey, machine learning) at http://localhost:2283
-```
-
-Invoked through `bash`: the scripts are not tracked executable (the bit does not survive a Windows working copy), so run them as `bash <script>` rather than `./<script>`.
-
-Open the printed address (also stored as `<NAME>_URL` in the fixture's `state.env`) in a browser and sign in with the login code `run.sh` printed — fresh on every run, since the fixture is ephemeral (`--no-code` suppresses it; `bash test/lib/login-code.sh` mints more, with optional username, ttl, and a `/interaction?interaction=...` redirect from the browser address bar for a ready-to-open link) — or register a localhost-bound passkey after signing in once. One stack at a time — containers bind their ports on the host network. The name is the quadlet's file name (`filebrowser`, `miniflux`) or the public service name (`immich`, resolved to the `immich-server` quadlet behind the `photos.yetenol.de` route). A `test/hints/<name>.env` is needed only when test mode must deviate from the quadlet — a different test port, an emulated dependency, a skipped host-file volume, a `test/lib/prestart-<name>.sh` hook (immich patches `oauth.autoRegister` for a fresh instance); miniflux needs none. The granular pieces — `bash test/lib/fixture.sh up|down` and `bash test/lib/quadlet-up.sh <name>` — are what the bats suite uses per test file (see [test/README.md](test/README.md)).
 
 **Configure**: units go in `etc/systemd/system/`, quadlets in `etc/containers/systemd/` and scripts in `usr/local/bin/`; enable a unit by listing it in [`50-wysecloud.preset`](etc/systemd/system-preset/50-wysecloud.preset). Only what [`config.bu`](bootstrap/config.bu) sets directly is not synced: the user and its SSH key, the network keyfile in `bootstrap/files/` and the timezone. A wrong push there could lock the server out, so apply those changes by hand or reinstall. `bootstrap/` builds the install image (`config.ign`) from `config.bu` and these same trees; CI publishes it as a release asset.
 
