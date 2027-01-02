@@ -8,38 +8,38 @@ Needs [Podman](https://podman.io) and [Bats](https://bats-core.readthedocs.io). 
 
 CI runs the same command on every pull request. `lib/annotate.sh` turns failures into annotations on the PR.
 
-These principles state **objectives**, not mechanics: how each one is met — which validator, which overlay, which runner — is a design choice to be weighed against them.
-
-## Test only what the tools cannot prove
-
-A test guards against a mistake the config still **allows**. The toolchain's own validators already check everything that can be checked statically — the cheap base of the test pyramid — so a test earns its keep only where no validator reaches: whether the parts **work together**. This leads to these objectives:
-
-- **Let the tools validate**: The **official validators** as the static base, instead of hand-rolled checks that test the tools, not the config
-- **Prefer declaration over verification**: Rule the mistake out by **design**, instead of guarding it with a test
-
 ## Resemble real use as closely as possible
 
-The more a test resembles how the server is actually used, the more confidence it gives. Most bugs sit **between** the parts, and an imitation has its own behaviour there — it hides real bugs and adds new ones. This leads to these objectives:
+Most bugs sit **between** the parts. An imitation behaves differently there, so it hides real bugs and adds new ones:
 
-- **Boot the real thing**: The real configuration through its **real interfaces**, instead of a model of the server — in the least fake environment that answers the question
-- **Substitute only at the boundary**: What lies **outside** the server, instead of parts inside it
-- **Make deviations visible**: Each unavoidable deviation in **one visible place**, so the list of what is **not** tested is complete
+- **Boot the real thing**: The real config under the real **init system**, in the **lightest** environment that is **real enough** to answer the question
+- **Substitute only at the boundary**: What lies **outside** the server (Let's Encrypt, DNS, GitHub), never the **reverse proxy** or **identity provider** inside it
+- **Upgrade, don't just install**: Apply the change to a **running server with data**, as a deploy does, instead of only to an empty one
+- **Make gaps visible**: Every deviation and untested case in **one place**, instead of a workaround harder to maintain than the bug is to fix
+
+## The best test is made redundant by design
+
+A test guards against a mistake the config still **allows**. First ask whether the **design** can rule it out; test only what remains:
+
+- **Correct by construction**: **Declare** state, dependencies, and readiness, instead of scripting steps whose order needs testing
+- **Make drift impossible**: State each fact **once** where the formats allow it, instead of testing that copies agree
+- **Fail before deploy**: Let **official validators** reject an invalid config, instead of writing a test per mistake
 
 ## Assert behaviour, not implementation
 
-An expectation restated in the implementation's own terms tests nothing. A rule says what must hold for **every** service and covers a new one on the day it is added, where an example covers only what its author thought of. This leads to these objectives:
+A rule covers **every** service, including the next one; an example covers only what its author thought of:
 
-- **Black-box**: What a **user** or **systemd** observes, instead of what a file contains
-- No **tautological tests**: The expectation in **different terms** than the implementation, instead of its own logic
-- **Derive rules, not examples**: Cases and expectations taken from the **config itself**, stating what must hold for every service — including that re-applying the config changes nothing
-- **Prove it can fail**: Break the config once and **see the test fail**, instead of trusting a test that has never failed
+- **Black-box**: What a **user** or **systemd** observes, instead of restating what a file contains
+- **Derive the cases, state the rule**: Services and hostnames come from the **config**, the expectation from the **rule**
+- **Test the refusal**: Who must **not** get in is refused, instead of only testing that sign-in works
+- **Converge**: Applying the config a **second time** changes nothing
+- **Prove it can fail**: Break the config once and **see the test fail** before trusting it
 
 ## Keep the harness smaller than the system
 
-Test code ships nothing, yet must be read, debugged, and kept in step with production. This leads to these objectives:
+Test code ships nothing, yet must be maintained. A test that needs preparation is rarely run, and one that leaves traces is not trusted:
 
-- **Buy, don't build**: Tools with their own **documentation and maintainers**, instead of a framework of our own
-- **Never reimplement production**: When a test needs a parser or a second start order, the **approach** is wrong
-- **One command, nothing left behind**: The same command everywhere, **isolated** and **disposable**, instead of preparation and repair by hand
-- **Adding a service adds no test code**: At most a sign-in test, instead of hooks and special cases in shared scripts
-- **Simplicity over coverage**: A rare case left untested and **written down**, instead of a workaround harder to maintain than the bug is to fix
+- **Buy, don't build**: Tools with their own **maintainers**; When a test needs a parser or its own start order, the **approach** is wrong
+- **Clone and run**: One command to **test** and one to **run** the server in a browser, the same locally and in CI
+- **Isolated and disposable**: Every **workspace** gets its own server and removes it on success, failure, and Ctrl-C
+- **Explain the failure**: Name the failed **unit** and show its **log**, instead of requiring a rerun to investigate
